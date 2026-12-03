@@ -11252,6 +11252,84 @@ function importFromExcel(e){
       const data = new Uint8Array(evt.target.result);
       const workbook = XLSX.read(data, { type:'array' });
 
+      // ================= ESTIMATES =================
+      // Export केलेल्या Estimates sheet मध्ये प्रत्येक Item स्वतंत्र row मध्ये असू शकतो.
+      // त्या सर्व rows एकाच Estimate Number खाली पुन्हा एकत्र करा.
+      if(workbook.Sheets["Estimates"]){
+        const estimateRows = XLSX.utils.sheet_to_json(workbook.Sheets["Estimates"], { defval: "" });
+        const estimateMap = new Map();
+
+        const firstValue = (row, keys, fallback = "") => {
+          for (const key of keys) {
+            if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== "") return row[key];
+          }
+          return fallback;
+        };
+
+        estimateRows.forEach(row => {
+          const id = String(firstValue(row, ["id", "Estimate Number", "estimateNo", "estimateNumber"])).trim();
+          if (!id) return;
+
+          if (!estimateMap.has(id)) {
+            estimateMap.set(id, {
+              id,
+              client: firstValue(row, ["client", "Customer Name", "customerName"]),
+              contact: firstValue(row, ["contact", "Customer Whatsapp", "Customer WhatsApp", "Contact"]),
+              date: firstValue(row, ["date", "Date"]),
+              work: firstValue(row, ["work", "Work Title", "workTitle"]),
+              items: [],
+              subtotal: firstValue(row, ["subtotal", "Subtotal"], "0"),
+              discount: firstValue(row, ["discount", "Discount"], "0"),
+              grandTotal: firstValue(row, ["grandTotal", "Grand Total", "grand total"], "0"),
+              status: firstValue(row, ["status", "Status"], "Pending")
+            });
+          }
+
+          const estimate = estimateMap.get(id);
+
+          // जर Items column मध्ये पूर्ण JSON असेल तर तो वाचा.
+          const rawItems = firstValue(row, ["Items", "items"]);
+          if (rawItems) {
+            try {
+              const parsedItems = typeof rawItems === "string" ? JSON.parse(rawItems) : rawItems;
+              if (Array.isArray(parsedItems) && parsedItems.length) {
+                parsedItems.forEach(item => estimate.items.push({
+                  name: item.name || item.Item || "",
+                  unit: item.unit || item.Unit || "",
+                  quantity: Number(item.quantity ?? item.qty ?? item.Qty ?? 0),
+                  rate: Number(item.rate ?? item.Rate ?? 0),
+                  description: item.description || item.Description || item.desc || "",
+                  total: Number(item.total ?? item.amount ?? item.Amount ?? 0)
+                }));
+              }
+            } catch (error) {
+              console.warn("Estimate Items JSON parse skipped:", id, error);
+            }
+          }
+
+          // Export च्या जुन्या flattened format मधील प्रत्येक item row घ्या.
+          const itemName = firstValue(row, ["name", "Item", "itemName"]);
+          if (itemName) {
+            estimate.items.push({
+              name: itemName,
+              unit: firstValue(row, ["unit", "Unit"]),
+              quantity: Number(firstValue(row, ["quantity", "qty", "Qty"], 0)) || 0,
+              rate: Number(firstValue(row, ["rate", "Rate"], 0)) || 0,
+              description: firstValue(row, ["description", "Description", "desc"]),
+              total: Number(firstValue(row, ["total", "amount", "Amount"], 0)) || 0
+            });
+          }
+        });
+
+        DATA.estimates = Array.from(estimateMap.values());
+        DATA.estimates.forEach(estimate => {
+          const number = parseInt(String(estimate.id).replace(/^EST-/i, ""), 10) || 0;
+          DATA.counters = DATA.counters || {};
+          DATA.counters.est = Math.max(Number(DATA.counters.est) || 0, number + 1);
+        });
+        console.log(`Imported ${DATA.estimates.length} estimates from Excel.`);
+      }
+
       // ================= EXPENSES =================
       if(workbook.Sheets["Expenses"]){
         DATA.expenses = XLSX.utils.sheet_to_json(workbook.Sheets["Expenses"]);
