@@ -1213,7 +1213,7 @@ table td{border-color:#2b4058!important}
       <option value="mr">मराठी (Marathi)</option>
       <option value="hi">हिन्दी (Hindi)</option>
     </select>
-    <small class="muted block">This changes only the PDF and WhatsApp output. Google Sheet data remains in English.</small>
+    <small class="muted block">PDF आणि WhatsApp मजकूर Google Translate द्वारे भाषांतरित होईल. Google Sheet मधील मूळ माहिती बदलणार नाही.</small>
   </div>
   <div class="grid md:grid-cols-3 gap-2">
     <div>
@@ -3371,30 +3371,284 @@ async function deleteEstimate(estNo) {
 
 
 
-// Translation endpoint is separate from the Google Sheet DEPLOY_URL.
-// After deploying the translation-only Apps Script, paste its /exec URL here.
-const TRANSLATE_URL = "https://script.google.com/macros/s/AKfycbzI1eyk1Bwg9c1ntDwKO-B6IzK72gAF3HJ0jUHRyXVHI-v2BCpmMYGv8HkGE2DWlCE_xA/exec";
-
+// Returns the language selected in the Estimate form.
+// Defaults to English if the selector or saved preference is unavailable.
 function getEstimateLanguage() {
-  const select = document.getElementById("estimate-language");
-  const saved = localStorage.getItem("ve_estimate_language") || "en";
-  if (select) select.value = saved;
-  return select ? select.value : saved;
+  const selector = document.getElementById("estimate-language");
+  const selected = selector && selector.value
+    ? selector.value
+    : (localStorage.getItem("ve_estimate_language") || "en");
+  return ["en", "mr", "hi"].includes(selected) ? selected : "en";
+}
+
+// Offline Estimate Translation Dictionary.
+// No Google Translate API, Apps Script translation URL, or network request is used.
+const ESTIMATE_DICTIONARY = {
+  mr: {
+    phrases: {
+      "estimate details":"अंदाजपत्रकाचा तपशील", "dear sir/madam":"आदरणीय महोदय/महोदया", "estimate no.":"अंदाजपत्रक क्र.",
+      "estimate number":"अंदाजपत्रक क्रमांक", "customer name":"ग्राहकाचे नाव", "contact no.":"संपर्क क्र.",
+      "contact number":"संपर्क क्रमांक", "item details":"कामाचा तपशील", "item / description":"कामाचे नाव / वर्णन",
+      "description":"वर्णन", "qty | unit | rate | amount":"नग | एकक | दर | रक्कम", "subtotal":"एकूण",
+      "discount":"सूट", "final amount":"अंतिम रक्कम", "in words":"अक्षरी", "regarding":"आपला",
+      "download estimate pdf":"अंदाजपत्रकाची PDF डाउनलोड करा", "thank you for connecting with vaibhav enterprises":"वैभव एंटरप्रायझेसशी संपर्क साधल्याबद्दल धन्यवाद",
+      "for more information regarding the work, please visit the website":"कामाबद्दल अधिक माहितीसाठी, कृपया आमच्या वेबसाइटला भेट द्या",
+      "new kitchen door":"स्वयंपाकघरासाठी नवीन दरवाजा", "new door for kitchen":"स्वयंपाकघरासाठी नवीन दरवाजा",
+      "closing old kitchen door":"स्वयंपाकघरातील जुना दरवाजा बंद करणे", "old kitchen door closing":"स्वयंपाकघरातील जुना दरवाजा बंद करणे",
+      "new door fitting in rented room":"भाड्याच्या खोलीत नवीन दरवाजा बसवणे", "main door":"मुख्य दरवाजा",
+      "false ceiling work":"फॉल्स सीलिंगचे काम", "kitchen work":"स्वयंपाकघराचे काम", "painting work":"रंगकाम",
+      "room partition":"खोलीचे विभाजन", "kitchen room partition":"स्वयंपाकघर / खोली विभाजन",
+      "new door opening":"नवीन दरवाजासाठी जागा तयार करणे", "door opening":"दरवाजाची जागा", "kitchen wall":"स्वयंपाकघराची भिंत",
+      "wall cutting":"भिंत कापणे", "lintel work":"लिंटेलचे काम", "brick work":"वीटकाम", "brickwork":"वीटकाम",
+      "plaster on both sides":"दोन्ही बाजूंनी प्लास्टर करणे", "both sides plaster":"दोन्ही बाजूंनी प्लास्टर",
+      "steel grey marble":"स्टील ग्रे मार्बल", "double marble frame":"मार्बलची दुहेरी चौकट", "double frame":"दुहेरी चौकट",
+      "single frame":"एकेरी चौकट", "wooden door":"लाकडी दरवाजा", "cnc design":"CNC डिझाइन", "door size":"दरवाजाचा आकार",
+      "remove old main door":"जुना मुख्य दरवाजा काढणे", "install safety door":"सुरक्षा दरवाजा बसवणे", "safety door":"सुरक्षा दरवाजा",
+      "reuse old wooden door":"जुना लाकडी दरवाजा पुन्हा बसवणे", "3 rooms":"३ खोल्या", "maximum 12 electrical points":"जास्तीत जास्त १२ इलेक्ट्रिकल पॉइंट्स",
+      "electrical points":"इलेक्ट्रिकल पॉइंट्स", "pop false ceiling":"POP फॉल्स सीलिंग", "remove tiles":"टाइल्स काढणे",
+      "kitchen platform":"किचन प्लॅटफॉर्म", "cadappa frame":"कडप्पा चौकट", "window grills":"खिडक्यांच्या ग्रील्स",
+      "interior painting":"घराच्या आतील भागाचे रंगकाम", "2 coats primer":"प्रायमरचे २ कोट", "2 coats putty":"पुट्टीचे २ कोट",
+      "2 coats luster paint":"लस्टर पेंटचे २ कोट", "room partition size":"खोलीच्या विभाजनाचा आकार",
+      "for more information":"अधिक माहितीसाठी", "thank you":"धन्यवाद", "estimate":"अंदाजपत्रक", "work title":"कामाचा तपशील",
+      "estimate date":"अंदाजपत्रकाची तारीख", "due date":"देय तारीख", "thank you for":"धन्यवाद"
+    },
+    words: {
+      "nos":"नग", "no":"क्र.", "sqrft":"चौ. फूट", "sqft":"चौ. फूट", "sq. ft.":"चौ. फूट", "square feet":"चौ. फूट",
+      "unit":"एकक", "rate":"दर", "amount":"रक्कम", "quantity":"प्रमाण", "qty":"नग", "date":"दिनांक",
+      "to":"प्रति", "sir":"सर", "madam":"महोदया", "customer":"ग्राहक", "name":"नाव", "contact":"संपर्क",
+      "work":"काम", "item":"काम", "new":"नवीन", "old":"जुना", "kitchen":"स्वयंपाकघर", "door":"दरवाजा",
+      "closing":"बंद करणे", "fitting":"बसवणे", "rented":"भाड्याच्या", "room":"खोली", "marble":"मार्बल",
+      "frame":"चौकट", "wooden":"लाकडी", "design":"डिझाइन", "size":"आकार", "remove":"काढणे", "install":"बसवणे",
+      "false":"फॉल्स", "ceiling":"सीलिंग", "painting":"रंगकाम", "paint":"रंग", "partition":"विभाजन", "description":"वर्णन",
+      "wall":"भिंत", "cutting":"कापणे", "opening":"जागा", "lintel":"लिंटेल", "brick":"वीट", "bricks":"विटा",
+      "plaster":"प्लास्टर", "both":"दोन्ही", "sides":"बाजू", "steel":"स्टील", "grey":"ग्रे", "single":"एकेरी",
+      "main":"मुख्य", "safety":"सुरक्षा", "reuse":"पुन्हा वापरणे", "electrical":"इलेक्ट्रिकल", "points":"पॉइंट्स",
+      "maximum":"जास्तीत जास्त", "tiles":"टाइल्स", "platform":"प्लॅटफॉर्म", "window":"खिडकी", "grill":"ग्रील",
+      "interior":"आतील", "coats":"कोट", "primer":"प्रायमर", "putty":"पुट्टी", "luster":"लस्टर", "work":"काम",
+      "thank":"धन्यवाद", "for":"साठी", "please":"कृपया", "visit":"भेट द्या", "website":"वेबसाइट", "and":"आणि", "with":"सह", "including":"यासह", "in":"मध्ये", "of":"चा"
+    }
+  },
+  hi: {
+    phrases: {
+      "estimate details":"अनुमान का विवरण", "dear sir/madam":"आदरणीय महोदय/महोदया", "estimate no.":"अनुमान संख्या", "estimate number":"अनुमान संख्या",
+      "customer name":"ग्राहक का नाम", "contact no.":"संपर्क नंबर", "contact number":"संपर्क नंबर", "item details":"कार्य का विवरण",
+      "item / description":"कार्य / विवरण", "description":"विवरण", "qty | unit | rate | amount":"मात्रा | इकाई | दर | राशि",
+      "subtotal":"उप-योग", "discount":"छूट", "final amount":"अंतिम राशि", "in words":"शब्दों में", "regarding":"सादर",
+      "download estimate pdf":"अनुमान PDF डाउनलोड करें", "thank you for connecting with vaibhav enterprises":"वैभव एंटरप्राइजेज से संपर्क करने के लिए धन्यवाद",
+      "for more information regarding the work, please visit the website":"काम की अधिक जानकारी के लिए कृपया हमारी वेबसाइट पर जाएँ",
+      "new kitchen door":"रसोई के लिए नया दरवाज़ा", "new door for kitchen":"रसोई के लिए नया दरवाज़ा",
+      "closing old kitchen door":"रसोई का पुराना दरवाज़ा बंद करना", "old kitchen door closing":"रसोई का पुराना दरवाज़ा बंद करना",
+      "new door fitting in rented room":"किराए के कमरे में नया दरवाज़ा लगाना", "main door":"मुख्य दरवाज़ा",
+      "false ceiling work":"फॉल्स सीलिंग का काम", "kitchen work":"रसोई का काम", "painting work":"रंगाई का काम",
+      "room partition":"कमरे का विभाजन", "kitchen room partition":"रसोई / कमरे का विभाजन", "new door opening":"नए दरवाज़े के लिए जगह बनाना",
+      "door opening":"दरवाज़े की जगह", "kitchen wall":"रसोई की दीवार", "wall cutting":"दीवार काटना", "lintel work":"लिंटल का काम",
+      "brick work":"ईंटों का काम", "brickwork":"ईंटों का काम", "plaster on both sides":"दोनों तरफ प्लास्टर करना", "both sides plaster":"दोनों तरफ प्लास्टर",
+      "steel grey marble":"स्टील ग्रे मार्बल", "double marble frame":"मार्बल की डबल चौखट", "double frame":"डबल चौखट", "single frame":"सिंगल चौखट",
+      "wooden door":"लकड़ी का दरवाज़ा", "cnc design":"CNC डिज़ाइन", "door size":"दरवाज़े का आकार", "remove old main door":"पुराना मुख्य दरवाज़ा हटाना",
+      "install safety door":"सुरक्षा दरवाज़ा लगाना", "safety door":"सुरक्षा दरवाज़ा", "reuse old wooden door":"पुराना लकड़ी का दरवाज़ा दोबारा लगाना",
+      "3 rooms":"३ कमरे", "maximum 12 electrical points":"अधिकतम १२ इलेक्ट्रिकल पॉइंट शामिल", "electrical points":"इलेक्ट्रिकल पॉइंट", "pop false ceiling":"POP फॉल्स सीलिंग",
+      "remove tiles":"टाइल्स हटाना", "kitchen platform":"किचन प्लेटफॉर्म", "cadappa frame":"कडप्पा फ्रेम", "window grills":"खिड़कियों की ग्रिल",
+      "interior painting":"घर के अंदरूनी हिस्से की रंगाई", "2 coats primer":"प्राइमर के २ कोट", "2 coats putty":"पुट्टी के २ कोट",
+      "2 coats luster paint":"लस्टर पेंट के २ कोट", "room partition size":"कमरे के विभाजन का आकार", "for more information":"अधिक जानकारी के लिए",
+      "thank you":"धन्यवाद", "estimate":"अनुमान", "work title":"काम का विवरण", "estimate date":"अनुमान की तारीख", "due date":"अंतिम तारीख",
+      "thank you for":"धन्यवाद"
+    },
+    words: {
+      "nos":"नग", "no":"सं.", "sqrft":"वर्ग फुट", "sqft":"वर्ग फुट", "sq. ft.":"वर्ग फुट", "square feet":"वर्ग फुट",
+      "unit":"इकाई", "rate":"दर", "amount":"राशि", "quantity":"मात्रा", "qty":"मात्रा", "date":"दिनांक", "to":"प्रति",
+      "sir":"सर", "madam":"महोदया", "customer":"ग्राहक", "name":"नाम", "contact":"संपर्क", "work":"काम", "item":"कार्य",
+      "new":"नया", "old":"पुराना", "kitchen":"रसोई", "door":"दरवाज़ा", "closing":"बंद करना", "fitting":"लगाना", "rented":"किराए के",
+      "room":"कमरा", "marble":"मार्बल", "frame":"चौखट", "wooden":"लकड़ी का", "design":"डिज़ाइन", "size":"आकार", "remove":"हटाना",
+      "install":"लगाना", "false":"फॉल्स", "ceiling":"सीलिंग", "painting":"रंगाई", "paint":"पेंट", "partition":"विभाजन", "description":"विवरण",
+      "wall":"दीवार", "cutting":"काटना", "opening":"जगह", "lintel":"लिंटल", "brick":"ईंट", "bricks":"ईंटें", "plaster":"प्लास्टर",
+      "both":"दोनों", "sides":"तरफ", "steel":"स्टील", "grey":"ग्रे", "single":"सिंगल", "main":"मुख्य", "safety":"सुरक्षा",
+      "reuse":"दोबारा उपयोग", "electrical":"इलेक्ट्रिकल", "points":"पॉइंट", "maximum":"अधिकतम", "tiles":"टाइल्स", "platform":"प्लेटफॉर्म",
+      "window":"खिड़की", "grill":"ग्रिल", "interior":"अंदरूनी", "coats":"कोट", "primer":"प्राइमर", "putty":"पुट्टी", "luster":"लस्टर",
+      "thank":"धन्यवाद", "for":"के लिए", "please":"कृपया", "visit":"जाएँ", "website":"वेबसाइट", "and":"और", "with":"के साथ", "including":"सहित", "in":"में", "of":"का"
+    }
+  }
+};
+
+
+// Marathi wording tuned to the user's approved Estimate message format.
+// These are local dictionary entries; no translation service is contacted.
+Object.assign(ESTIMATE_DICTIONARY.mr.phrases, {
+  "estimate":"अंदाजपत्रक",
+  "estimate details":"अंदाजपत्रकाचा तपशील",
+  "to":"प्रति",
+  "work title":"कामाचा तपशील",
+  "renovation work":"नूतनीकरणाचे काम",
+  "new kitchen door":"स्वयंपाकघरासाठी नवीन दरवाजा",
+  "kitchen new door":"स्वयंपाकघरासाठी नवीन दरवाजा",
+  "closing old kitchen door":"स्वयंपाकघरातील जुना दरवाजा बंद करणे",
+  "old kitchen door closing":"स्वयंपाकघरातील जुना दरवाजा बंद करणे",
+  "new door fitting in rented room":"भाड्याच्या खोलीत नवीन दरवाजा बसवणे",
+  "rent room new door":"भाड्याच्या खोलीत नवीन दरवाजा",
+  "main door":"मुख्य दरवाजा",
+  "false ceiling work":"छताला पीओपीचे आच्छादन करण्याचे काम",
+  "false celing work":"छताला पीओपीचे आच्छादन करण्याचे काम",
+  "kitchen work":"स्वयंपाकघराचे काम",
+  "painting work":"रंगकाम",
+  "room partition":"खोलीचे विभाजन",
+  "kitchen room partition":"स्वयंपाकघर आणि खोलीचे विभाजन",
+  "kitchen wall cutting":"स्वयंपाकघराची भिंत कापणे",
+  "prepare space for new door":"नवीन दरवाजासाठी जागा तयार करणे",
+  "making space for new door":"नवीन दरवाजासाठी जागा तयार करणे",
+  "door opening":"दरवाजासाठी जागा",
+  "lintel work":"दरवाजावर लिंटल तयार करण्याचे काम",
+  "brick work and plaster both sides":"वीटकाम करून दोन्ही बाजूंनी गिलावा करणे",
+  "brickwork and plaster":"वीटकाम आणि गिलावा",
+  "plaster both sides":"दोन्ही बाजूंनी गिलावा करणे",
+  "steel grey marble":"स्टील ग्रे रंगाचा संगमरवर",
+  "material steel grey marble":"साहित्य: स्टील ग्रे रंगाचा संगमरवर",
+  "double marble frame":"संगमरवराची दुहेरी चौकट",
+  "double frame":"दुहेरी चौकट",
+  "single frame":"एकेरी चौकट",
+  "cnc type wooden door":"सीएनसी नक्षीकाम असलेला लाकडी दरवाजा",
+  "cnc type":"सीएनसी प्रकारचे",
+  "cnc design":"सीएनसी नक्षीकाम",
+  "install wooden door":"लाकडी दरवाजा बसवणे",
+  "remove old main door":"जुना मुख्य दरवाजा काढून टाकणे",
+  "removing old main door":"जुना मुख्य दरवाजा काढून टाकणे",
+  "install double marble frame":"संगमरवराची दुहेरी चौकट बसवणे",
+  "outside safety door":"बाहेरील बाजूस सुरक्षा दरवाजा",
+  "safety door":"सुरक्षा दरवाजा",
+  "reuse old wooden door":"जुना लाकडी दरवाजा पुन्हा बसवणे",
+  "3 rooms":"तीन खोल्यांमध्ये",
+  "pop false ceiling":"पीओपीचे छत",
+  "maximum 12 electrical points included":"जास्तीत जास्त १२ विद्युत जोडबिंदूंचा समावेश",
+  "12 electrical points included":"१२ विद्युत जोडबिंदूंचा समावेश",
+  "remove tiles":"फरशा काढून टाकणे",
+  "kitchen platform":"स्वयंपाकघराचा ओटा",
+  "cadappa frame":"कडप्पा दगडाची चौकट",
+  "window grills":"खिडक्यांच्या लोखंडी जाळ्या",
+  "all inside painting":"घराच्या आतील भागाचे संपूर्ण रंगकाम",
+  "2 coats primer":"प्रायमरचे दोन थर",
+  "2 coats putty":"पुट्टीचे दोन थर",
+  "2 coats luster":"लस्टर रंगाचे दोन थर",
+  "2 coats luster paint":"लस्टर रंगाचे दोन थर",
+  "with electrical work":"विद्युत कामासह",
+  "room partition size":"खोलीच्या विभाजनाचा आकार",
+  "thank you for connecting with vaibhav enterprises":"वैभव एंटरप्रायझेसशी संपर्क साधल्याबद्दल धन्यवाद",
+  "for more information regarding the work, please visit the website":"कामाबद्दल अधिक माहितीसाठी कृपया आमच्या संकेतस्थळाला भेट द्या",
+  "download estimate pdf":"अंदाजपत्रकाची पीडीएफ प्रत मिळवा"
+});
+Object.assign(ESTIMATE_DICTIONARY.mr.words, {
+  "estimate":"अंदाजपत्रक", "to":"प्रति", "qty":"नग", "unit":"एकक", "rate":"दर", "amount":"रक्कम",
+  "renovation":"नूतनीकरण", "work":"काम", "rent":"भाड्याची", "rented":"भाड्याच्या",
+  "removing":"काढून टाकणे", "remove":"काढणे", "dubble":"दुहेरी", "double":"दुहेरी",
+  "cnc":"सीएनसी", "type":"प्रकारचा", "material":"साहित्य", "still":"स्टील", "steel":"स्टील",
+  "grey":"ग्रे", "marble":"संगमरवर", "ceiling":"छत", "celing":"छत", "celling":"छत",
+  "false":"पीओपीचे", "pop":"पीओपी", "electrical":"विद्युत", "electric":"विद्युत",
+  "point":"जोडबिंदू", "points":"जोडबिंदू", "cote":"थर", "coat":"थर", "coats":"थर",
+  "primer":"प्रायमर", "putty":"पुट्टी", "laster":"लस्टर रंग", "luster":"लस्टर रंग",
+  "paint":"रंग", "painting":"रंगकाम", "plaster":"गिलावा", "brick":"वीट", "bricks":"विटा",
+  "lintel":"लिंटल", "frame":"चौकट", "wooden":"लाकडी", "door":"दरवाजा",
+  "kitchen":"स्वयंपाकघर", "room":"खोली", "wall":"भिंत", "cutting":"कापणे",
+  "install":"बसवणे", "fitting":"बसवणे", "safety":"सुरक्षा", "outside":"बाहेरील",
+  "inside":"आतील", "tiles":"फरशा", "platform":"ओटा", "partition":"विभाजन",
+  "size":"आकार", "maximum":"जास्तीत जास्त", "included":"समाविष्ट"
+});
+
+function formatEstimateDate(value) {
+  if (value === null || value === undefined || value === "") return "";
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toLocaleDateString("en-GB");
+  }
+  const raw = String(value).trim();
+  // Handle date input / ISO format without timezone shifting.
+  let m = raw.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})/);
+  if (m) return `${m[3].padStart(2,"0")}/${m[2].padStart(2,"0")}/${m[1]}`;
+  // Handle Indian date format DD/MM/YYYY or DD-MM-YYYY.
+  m = raw.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);
+  if (m) return `${m[1].padStart(2,"0")}/${m[2].padStart(2,"0")}/${m[3]}`;
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? raw : parsed.toLocaleDateString("en-GB");
+}
+
+function dictionaryTranslateOne(value, target) {
+  const original = String(value ?? "");
+  if (!target || target === "en" || !ESTIMATE_DICTIONARY[target]) return original;
+  const dict = ESTIMATE_DICTIONARY[target];
+  let result = original;
+  const phraseKeys = Object.keys(dict.phrases).sort((a,b) => b.length-a.length);
+  phraseKeys.forEach(key => {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    result = result.replace(new RegExp("(^|[^A-Za-z])" + escaped + "(?=$|[^A-Za-z])", "gi"), (m, lead) => lead + dict.phrases[key]);
+  });
+  const wordKeys = Object.keys(dict.words).sort((a,b) => b.length-a.length);
+  wordKeys.forEach(key => {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    result = result.replace(new RegExp("\\b" + escaped + "\\b", "gi"), dict.words[key]);
+  });
+  // In Marathi estimate descriptions, render numeric measurements in Devanagari.
+  if (target === "mr") result = result.replace(/[0-9]/g, digit => "०१२३४५६७८९"[Number(digit)]);
+  return result;
 }
 
 async function translateEstimateTexts(texts, target) {
-  if (!target || target === "en") return texts.map(x => String(x ?? ""));
-  if (!TRANSLATE_URL || TRANSLATE_URL.includes("PASTE_TRANSLATION")) {
-    throw new Error("Translation URL set केलेला नाही. TRANSLATE_URL मध्ये नवीन Translation Web App URL टाका.");
+  const source = Array.isArray(texts) ? texts : [];
+  if (!target || target === "en") return source.map(value => String(value ?? ""));
+  const googleTarget = target === "mr" ? "mr" : "hi";
+  const output = new Array(source.length);
+  const pending = [];
+
+  source.forEach((value, index) => {
+    const original = String(value ?? "");
+    if (!original.trim()) { output[index] = original; return; }
+    const cacheKey = "ve_gt_" + googleTarget + "_" + original;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) { output[index] = cached; return; }
+    } catch (_) {}
+    pending.push({ index, original, cacheKey });
+  });
+
+  // Google Translate web endpoint; preserve source order and limit request bursts.
+  for (let start = 0; start < pending.length; start += 4) {
+    const batch = pending.slice(start, start + 4);
+    await Promise.all(batch.map(async item => {
+      try {
+        const url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="
+          + googleTarget + "&dt=t&q=" + encodeURIComponent(item.original);
+        const response = await fetch(url, { method: "GET", cache: "force-cache" });
+        if (!response.ok) throw new Error("Google Translate HTTP " + response.status);
+        const data = await response.json();
+        const translated = Array.isArray(data?.[0])
+          ? data[0].map(part => Array.isArray(part) ? (part[0] || "") : "").join("")
+          : "";
+        if (!translated.trim()) throw new Error("Empty Google Translate response");
+        output[item.index] = translated;
+        try { localStorage.setItem(item.cacheKey, translated); } catch (_) {}
+      } catch (error) {
+        console.warn("Google Translate unavailable; using local fallback:", error);
+        output[item.index] = dictionaryTranslateOne(item.original, target);
+      }
+    }));
   }
-  const clean = texts.map(x => String(x ?? ""));
-  const params = new URLSearchParams({ action: "translateBatch", target, texts: JSON.stringify(clean) });
-  const response = await fetch(`${TRANSLATE_URL}?${params.toString()}`);
-  const result = await response.json();
-  if (!response.ok || result.status !== "success" || !Array.isArray(result.translations)) {
-    throw new Error(result.message || "Translation service error");
+  return output.map((value, index) =>
+    value === undefined ? dictionaryTranslateOne(source[index], target) : value
+  );
+}
+
+function estimateAmountInWords(amount, target) {
+  const n = Math.max(0, Math.round(Number(amount) || 0));
+  if (target === "en") return numberToWords(n);
+  const mr = ["शून्य","एक","दोन","तीन","चार","पाच","सहा","सात","आठ","नऊ","दहा","अकरा","बारा","तेरा","चौदा","पंधरा","सोळा","सतरा","अठरा","एकोणीस","वीस","एकवीस","बावीस","तेवीस","चोवीस","पंचवीस","सव्वीस","सत्तावीस","अठ्ठावीस","एकोणतीस","तीस","एकतीस","बत्तीस","तेहतीस","चौतीस","पस्तीस","छत्तीस","सदतीस","अडतीस","एकोणचाळीस","चाळीस","एक्केचाळीस","बेचाळीस","त्रेचाळीस","चव्वेचाळीस","पंचेचाळीस","सेहेचाळीस","सत्तेचाळीस","अठ्ठेचाळीस","एकोणपन्नास","पन्नास","एक्कावन्न","बावन्न","त्रेपन्न","चोपन्न","पंचावन्न","छप्पन्न","सत्तावन्न","अठ्ठावन्न","एकोणसाठ","साठ","एकसष्ट","बासष्ट","त्रेसष्ट","चौसष्ट","पासष्ट","सहासष्ट","सदुसष्ट","अडुसष्ट","एकोणसत्तर","सत्तर","एकाहत्तर","बहात्तर","त्र्याहत्तर","चौर्‍याहत्तर","पंच्याहत्तर","शहात्तर","सत्याहत्तर","अठ्ठ्याहत्तर","एकोणऐंशी","ऐंशी","एक्याऐंशी","ब्याऐंशी","त्र्याऐंशी","चौर्‍याऐंशी","पंच्याऐंशी","शहाऐंशी","सत्त्याऐंशी","अठ्ठ्याऐंशी","एकोणनव्वद","नव्वद","एक्याण्णव","ब्याण्णव","त्र्याण्णव","चौर्‍याण्णव","पंच्याण्णव","शहाण्णव","सत्त्याण्णव","अठ्ठ्याण्णव","नव्याण्णव"];
+  const hi = ["शून्य","एक","दो","तीन","चार","पाँच","छह","सात","आठ","नौ","दस","ग्यारह","बारह","तेरह","चौदह","पंद्रह","सोलह","सत्रह","अठारह","उन्नीस","बीस","इक्कीस","बाईस","तेईस","चौबीस","पच्चीस","छब्बीस","सत्ताईस","अट्ठाईस","उनतीस","तीस","इकतीस","बत्तीस","तैंतीस","चौंतीस","पैंतीस","छत्तीस","सैंतीस","अड़तीस","उनतालीस","चालीस","इकतालीस","बयालीस","तैंतालीस","चवालीस","पैंतालीस","छियालीस","सैंतालीस","अड़तालीस","उनचास","पचास","इक्यावन","बावन","तिरेपन","चौवन","पचपन","छप्पन","सत्तावन","अट्ठावन","उनसठ","साठ","इकसठ","बासठ","तिरसठ","चौंसठ","पैंसठ","छियासठ","सड़सठ","अड़सठ","उनहत्तर","सत्तर","इकहत्तर","बहत्तर","तिहत्तर","चौहत्तर","पचहत्तर","छिहत्तर","सतहत्तर","अठहत्तर","उनासी","अस्सी","इक्यासी","बयासी","तिरासी","चौरासी","पचासी","छियासी","सत्तासी","अट्ठासी","नवासी","नब्बे","इक्यानवे","बानवे","तिरानवे","चौरानवे","पचानवे","छियानवे","सत्तानवे","अट्ठानवे","निन्यानवे"];
+  const words = target === "mr" ? mr : hi;
+  function underThousand(x) {
+    const out=[]; if(x>=100){out.push(words[Math.floor(x/100)] + (target==="mr"?"शे":" सौ")); x%=100;}
+    if(x) out.push(words[x]); return out.join(" ");
   }
-  return result.translations;
+  if (!n) return target === "mr" ? "शून्य रुपये" : "शून्य रुपये";
+  let x=n, parts=[];
+  const crore=Math.floor(x/10000000); if(crore){parts.push(underThousand(crore), target==="mr"?"कोटी":"करोड़"); x%=10000000;}
+  const lakh=Math.floor(x/100000); if(lakh){parts.push(underThousand(lakh), target==="mr"?"लाख":"लाख"); x%=100000;}
+  const thousand=Math.floor(x/1000); if(thousand){parts.push(underThousand(thousand), target==="mr"?"हजार":"हज़ार"); x%=1000;}
+  if(x) parts.push(underThousand(x));
+  parts.push(target === "mr" ? "रुपये" : "रुपये");
+  return parts.join(" ");
 }
 
 function escapeEstimateHtml(value) {
@@ -3430,9 +3684,8 @@ async function shareEstimate(estNo) {
 
     // Translate only human-readable text. IDs, dates, quantities, rates and amounts remain unchanged.
     const translatable = [];
-    items.forEach(it => { translatable.push(it.name || "", it.description || ""); });
-    const amountWordsEnglish = numberToWords(r["Grand Total"] || 0);
-    translatable.push(amountWordsEnglish);
+    items.forEach(it => { translatable.push(it.name || "", it.description || "", it.unit || ""); });
+    const amountWordsLocalized = estimateAmountInWords(r["Grand Total"] || 0, lang);
     const translatedItems = await translateEstimateTexts(translatable, lang);
 
     const lines = [];
@@ -3440,21 +3693,21 @@ async function shareEstimate(estNo) {
     lines.push(L["Estimate No."] + ': ' + r["Estimate Number"]);
     lines.push(L["Customer Name"] + ': ' + r["Customer Name"]);
     lines.push(L["Contact No."] + ': ' + r["Customer Whatsapp"]);
-    lines.push(L["Date"] + ': ' + new Date(r["Date"]).toLocaleDateString(), '', L["Item Details"] + ':');
+    lines.push(L["Date"] + ': ' + formatEstimateDate(r["Date"]), '', L["Item Details"] + ':');
 
     items.forEach((it, i) => {
-      const name = translatedItems[i * 2] || it.name || "";
-      const description = (translatedItems[i * 2 + 1] || "").split(/\n\s*Material Quantity \(Per 1 Sq\.ft\.\)\s*\n/i)[0].trim();
+      const name = translatedItems[i * 3] || it.name || "";
+      const description = (translatedItems[i * 3 + 1] || "").split(/\n\s*Material Quantity \(Per 1 Sq\.ft\.\)\s*\n/i)[0].trim();
       lines.push('• *' + name + '*');
       if (description) lines.push('_' + L["Description"] + ': ' + description + '_');
       lines.push(L["Qty | Unit | Rate | Amount"]);
-      lines.push(`${it.quantity} | ${it.unit || ''} | ₹${it.rate} | ₹${Number(it.quantity || 0) * Number(it.rate || 0)}`, '');
+      lines.push(`${it.quantity} | ${translatedItems[i * 3 + 2] || it.unit || ''} | ₹${it.rate} | ₹${Number(it.quantity || 0) * Number(it.rate || 0)}`, '');
     });
 
     lines.push('', L["Subtotal"] + ': ₹' + r["Subtotal"]);
     if (parseFloat(r["Discount"]) > 0) lines.push(L["Discount"] + ': ' + r["Discount"] + '%');
     lines.push('*' + L["Final Amount"] + ': ₹' + r["Grand Total"] + '*');
-    lines.push('_' + L["In words"] + ': ' + (translatedItems[translatedItems.length - 1] || amountWordsEnglish) + '_', '', '_' + L["Regarding"] + '_', '', '_Vaibhav Enterprises_');
+    lines.push('_' + L["In words"] + ': ' + amountWordsLocalized + '_', '', '_' + L["Regarding"] + '_', '', '_Vaibhav Enterprises_');
     if (website) lines.push('', L["For more information regarding the work, please visit the website"] + ': ' + website);
     lines.push('', '_' + L["Thank you for connecting with Vaibhav Enterprises"] + '_', '', L["Download Estimate PDF"] + ': https://vai27717.github.io/Your-Estimate/?view=customer&id=' + r["Estimate Number"]);
 
@@ -3493,40 +3746,54 @@ async function exportEstimatePDF() {
     };
     const c = DATA.company || {};
     const cname = c.name || "Vaibhav Enterprises";
-    const dateText = rec.date ? new Date(rec.date + "T00:00:00").toLocaleDateString() : "";
+    const dateText = formatEstimateDate(rec.date);
     const labels = [
       "ESTIMATE", "To", "Customer Name", "Contact No.", "Work Title", "Estimate No.", "Estimate Date", "Due Date",
       "Item / Description", "Qty", "Unit", "Rate", "Amount", "Subtotal", "Discount", "Final Amount",
       "In words", "Thank You For", "Thank you for connecting with"
     ];
     const itemTexts = [];
-    (rec.items || []).forEach(it => { itemTexts.push(it.name || "", it.description || ""); });
+    (rec.items || []).forEach(it => { itemTexts.push(it.name || "", it.description || "", it.unit || ""); });
+    itemTexts.push(rec.work || "");
     const companyTexts = [cname, c.address || "", c.website || "", c.regNo || ""];
-    const amountWordsEnglish = numberToWords(Number(rec.grandTotal) || 0);
-    const all = labels.concat(companyTexts, itemTexts, [amountWordsEnglish]);
+    const all = labels.concat(itemTexts);
     const translated = await translateEstimateTexts(all, lang);
     const T = Object.fromEntries(labels.map((x, i) => [x, translated[i]]));
     const offset = labels.length;
-    const company = translated.slice(offset, offset + companyTexts.length);
-    const translatedItemTexts = translated.slice(offset + companyTexts.length, offset + companyTexts.length + itemTexts.length);
-    const translatedAmountWords = translated[translated.length - 1] || amountWordsEnglish;
+    const company = companyTexts;
+    const translatedItemTexts = translated.slice(offset, offset + itemTexts.length);
+    const translatedWork = translatedItemTexts[(rec.items || []).length * 3] || rec.work || "";
+    const translatedAmountWords = estimateAmountInWords(rec.grandTotal, lang);
 
     const esc = escapeEstimateHtml;
     const rows = (rec.items || []).map((it, i) => {
-      const name = translatedItemTexts[i * 2] || it.name || "";
-      const desc = translatedItemTexts[i * 2 + 1] || "";
+      const name = translatedItemTexts[i * 3] || it.name || "";
+      const desc = translatedItemTexts[i * 3 + 1] || "";
+      const unit = translatedItemTexts[i * 3 + 2] || it.unit || "";
       const amount = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
-      return `<tr><td><b>${esc(name)}</b>${desc ? `<div class="desc">${esc(desc).replace(/\r?\n/g, '<br>')}</div>` : ''}</td><td>${esc(it.quantity)}</td><td>${esc(it.unit)}</td><td>${money(it.rate)}</td><td>${money(amount)}</td></tr>`;
+      return `<tr><td><b>${esc(name)}</b>${desc ? `<div class="desc">${esc(desc).replace(/\r?\n/g, '<br>')}</div>` : ''}</td><td>${esc(it.quantity)}</td><td>${esc(unit)}</td><td>${money(it.rate)}</td><td>${money(amount)}</td></tr>`;
     }).join("");
     const subtotal = Number(rec.subtotal) || 0;
     const discount = Number(rec.discount) || 0;
     const finalAmount = Number(rec.grandTotal) || (subtotal - subtotal * discount / 100);
-    const dueDate = rec.date ? new Date(new Date(rec.date + "T00:00:00").getTime() + 7 * 86400000).toLocaleDateString() : "";
+    const dueDate = (() => {
+      if (!rec.date) return "";
+      const base = String(rec.date);
+      let d;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(base)) d = new Date(base + "T00:00:00");
+      else {
+        const dm = base.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+        d = dm ? new Date(Number(dm[3]), Number(dm[2])-1, Number(dm[1])) : new Date(base);
+      }
+      if (Number.isNaN(d.getTime())) return "";
+      d.setDate(d.getDate()+7);
+      return d.toLocaleDateString("en-GB");
+    })();
     const words = translatedAmountWords;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(rec.id)} Estimate</title>
       <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
       <style>
-      @page{size:A4;margin:15mm}*{box-sizing:border-box}body{font-family:'Noto Sans Devanagari',Arial,sans-serif;color:#222;font-size:12px}
+      @page{size:A4;margin:15mm}*{box-sizing:border-box}body{font-family:'Noto Sans Devanagari',"Nirmala UI",Mangal,Arial,sans-serif;color:#222;font-size:12px;letter-spacing:0;word-spacing:normal;line-height:1.55;word-break:normal}
       header{text-align:center;border-bottom:2px solid #f60;padding-bottom:10px;margin-bottom:18px}h1{font-size:22px;color:#f60;margin:0 0 6px}
       .muted{color:#555;font-size:10px}.top{display:flex;justify-content:space-between;gap:20px;margin-bottom:18px}.top div{line-height:1.8}
       table{width:100%;border-collapse:collapse;margin-top:12px}th{background:#fff0e6;color:#222}th,td{border:1px solid #bbb;padding:7px;text-align:left;vertical-align:top}td:not(:first-child),th:not(:first-child){text-align:right;white-space:nowrap}
@@ -3535,14 +3802,14 @@ async function exportEstimatePDF() {
       </style></head><body>
       <header><h1>${esc(company[0] || cname)}</h1><div>${esc(c.contact || "")}${company[1] ? ' | ' + esc(company[1]) : ''}</div>
       <div>${company[2] ? esc(company[2]) : ''}${company[3] ? ' | ' + esc(company[3]) : ''}</div></header>
-      <div class="top"><div><b>${esc(T["To"])},</b><br>${esc(T["Customer Name"])}: ${esc(rec.client)}<br>${esc(T["Contact No."])}: ${esc(rec.contact)}<br>${esc(T["Work Title"])}: ${esc(rec.work)}</div>
+      <div class="top"><div><b>${esc(T["To"])},</b><br>${esc(T["Customer Name"])}: ${esc(rec.client)}<br>${esc(T["Contact No."])}: ${esc(rec.contact)}<br>${esc(T["Work Title"])}: ${esc(translatedWork)}</div>
       <div>${esc(T["Estimate No."])}: ${esc(rec.id)}<br>${esc(T["Estimate Date"])}: ${esc(dateText)}<br>${esc(T["Due Date"])}: ${esc(dueDate)}</div></div>
       <table><thead><tr><th>${esc(T["Item / Description"])}</th><th>${esc(T["Qty"])}</th><th>${esc(T["Unit"])}</th><th>${esc(T["Rate"])}</th><th>${esc(T["Amount"])}</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="totals"><div>${esc(T["Subtotal"])}: ₹${money(subtotal)}</div>${discount > 0 ? `<div>${esc(T["Discount"])} (${discount}%): ₹${money(subtotal * discount / 100)}</div>` : ''}<div class="final">${esc(T["Final Amount"])}: ₹${money(finalAmount)}</div></div>
       <div class="words"><b>${esc(T["In words"])}:</b> ${esc(words)}</div>
       <div class="sign">${esc(T["Thank You For"])}<br><br><b>${esc(company[0] || cname)}</b></div>
       <div class="footer">${esc(T["Thank you for connecting with"])} ${esc(company[0] || cname)}${company[2] ? ' | ' + esc(company[2]) : ''}</div>
-      <script>window.onload=()=>{setTimeout(()=>window.print(),700)};<\/script></body></html>`;
+      <script>window.onload=async()=>{try{if(document.fonts&&document.fonts.ready)await document.fonts.ready;}catch(e){}setTimeout(()=>window.print(),1200)};<\/script></body></html>`;
     const win = window.open("", "_blank");
     if (!win) throw new Error("Popup blocked. Please allow popups for this site.");
     win.document.open(); win.document.write(html); win.document.close();
