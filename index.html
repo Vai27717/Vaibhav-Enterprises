@@ -2762,7 +2762,7 @@ async function pickContact(form) {
 
   try {
     const list = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-    
+    alert("Raw Data: " + JSON.stringify(list)); // ही ओळ नक्की डेटा काय येतोय ते दाखवेल
     if (!list || list.length === 0) {
       return; // युजरने Cancel दाबले
     }
