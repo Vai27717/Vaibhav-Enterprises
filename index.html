@@ -2751,40 +2751,80 @@ function refreshMaterialsDatalist() {
 
 
 
-/* ---------- Contact picker (fallback prompt) ---------- */
-function pickContact(form){
-  try{
-    if('contacts' in navigator && navigator.contacts.select){
-      navigator.contacts.select(['name','tel'], {multiple:false}).then(list=>{
-        if(list && list.length){
-          const c = list[0];
-          const name = (c.name && c.name[0])||'';
-          const tel = (c.tel && c.tel[0])||'';
 
-          if(form==='est'){ el('est-client').value = name; el('est-contact').value = tel; }
-          if(form==='inv'){ el('inv-client').value = name; el('inv-contact').value = tel; }
-          if(form==='pay'){ el('pay-client').value = name; el('pay-contact').value = tel; }
-          if(form==='msr'){ el('msr-client').value = name; el('msr-contact').value = tel; }
-          if(form==='ord'){ el('merchant-name').value = name; el('merchant-contact').value = tel; } 
-        }
-      }).catch(e=>{ fallbackPrompt(); });
+/* ---------- Contact picker (Mobile Fixed v2) ---------- */
+async function pickContact(form) {
+  function fillContact(name, tel) {
+    let nameField = '';
+    let contactField = '';
+
+    if (form === 'est') { nameField = 'est-client'; contactField = 'est-contact'; }
+    else if (form === 'inv') { nameField = 'inv-client'; contactField = 'inv-contact'; }
+    else if (form === 'pay') { nameField = 'pay-client'; contactField = 'pay-contact'; }
+    else if (form === 'msr') { nameField = 'msr-client'; contactField = 'msr-contact'; }
+    else if (form === 'ord') { nameField = 'merchant-name'; contactField = 'merchant-contact'; }
+
+    // el() ऐवजी थेट getElementById वापरले आहे जेणेकरून एरर येणार नाही
+    const nameEl = document.getElementById(nameField);
+    const telEl = document.getElementById(contactField);
+
+    if (!nameEl || !telEl) {
+      alert('Error: HTML madhe "' + nameField + '" kinva "' + contactField + '" ha ID sapadla nahi!');
       return;
     }
-  }catch(e){}
-  fallbackPrompt();
 
-  function fallbackPrompt(){
-    const name = prompt('Contact name');
-    const tel = prompt('Contact number');
-    if(!name && !tel) return;
+    if (name) {
+      nameEl.value = name.trim();
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
 
-    if(form==='est'){ if(name) el('est-client').value=name; if(tel) el('est-contact').value=tel; }
-    if(form==='inv'){ if(name) el('inv-client').value=name; if(tel) el('inv-contact').value=tel; }
-    if(form==='pay'){ if(name) el('pay-client').value=name; if(tel) el('pay-contact').value=tel; }
-    if(form==='msr'){ if(name) el('msr-client').value=name; if(tel) el('msr-contact').value=tel; }
-    if(form==='ord'){ if(name) el('merchant-name').value=name; if(tel) el('merchant-contact').value=tel; } 
+    if (tel) {
+      // नंबरमधील स्पेस किंवा डॅश काढून टाकण्यासाठी (type="number" साठी उपयुक्त)
+      const cleanTel = tel.replace(/[\s\-\(\)]/g, '');
+      telEl.value = cleanTel;
+      telEl.dispatchEvent(new Event('input', { bubbles: true }));
+      telEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  function fallbackPrompt() {
+    const name = prompt('Contact name') || '';
+    const tel = prompt('Contact number') || '';
+    if (name || tel) {
+      fillContact(name, tel);
+    }
+  }
+
+  // Contact Picker API तपासणे
+  if ('contacts' in navigator && 'select' in navigator.contacts) {
+    try {
+      const list = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+      
+      // जर युजरने Cancel केले तर काहीच करू नका
+      if (!list || list.length === 0) return;
+
+      const c = list[0];
+      const name = (c.name && c.name.length > 0) ? c.name[0] : '';
+      const tel = (c.tel && c.tel.length > 0) ? c.tel[0] : '';
+
+      if (!name && !tel) {
+        alert('Nivadlelya contact madhe nav kinva number nahi.');
+        return;
+      }
+
+      fillContact(name, tel);
+    } catch (error) {
+      alert('Contact Error: ' + error.message);
+      fallbackPrompt();
+    }
+  } else {
+    alert('Tumcha browser kinva HTTP link Contact Picker support karat nahi.');
+    fallbackPrompt();
   }
 }
+
+
 
 /* -------------------------------------------------------------
  * 📈 HOME SUMMARY / REPORTING
