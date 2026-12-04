@@ -2750,60 +2750,66 @@ function refreshMaterialsDatalist() {
 }
 
 
-/* ---------- Contact picker (100% Working Mobile Fix) ---------- */
+/* ---------- Contact picker (Final Working Version) ---------- */
 async function pickContact(form) {
+  // 1. जर PWA (Installed App) मधून उघडले असेल तर सूचना देणे
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+  
   if (!('contacts' in navigator && 'select' in navigator.contacts)) {
-    alert('Tumcha browser Contact Picker support karat nahi.');
+    alert('तुमचा ब्राउझर Contact Picker सपोर्ट करत नाही. कृपया थेट Chrome ब्राउझरमध्ये लिंक उघडा.');
     return;
   }
 
   try {
     const list = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-    if (!list || list.length === 0) return;
+    
+    if (!list || list.length === 0) {
+      return; // युजरने Cancel दाबले
+    }
 
     const c = list[0];
-    const name = (c.name && c.name.length > 0) ? c.name[0].trim() : '';
-    const tel = (c.tel && c.tel.length > 0) ? c.tel[0].replace(/[\s\-\(\)]/g, '') : '';
+    const name = (c.name && c.name.length > 0) ? String(c.name[0]).trim() : '';
+    const tel = (c.tel && c.tel.length > 0) ? String(c.tel[0]).replace(/[\s\-\(\)]/g, '') : '';
 
-    // सर्व संभाव्य IDs ची यादी (तुमच्या फॉर्मनुसार)
-    const idMap = {
-      'est': { names: ['est-client'], tels: ['est-contact'] },
-      'inv': { names: ['inv-client'], tels: ['inv-contact'] },
-      'pay': { names: ['pay-client'], tels: ['pay-contact'] },
-      'msr': { names: ['msr-client', 'msr-customer'], tels: ['msr-contact'] },
-      'ord': { names: ['ord-client', 'merchant-name'], tels: ['ord-contact', 'merchant-contact'] }
-    };
-
-    const target = idMap[form];
-    if (!target) return;
-
-    // नाव भरणे
-    for (let id of target.names) {
-      let el = document.getElementById(id);
-      if (el && name) {
-        el.value = name;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        break;
+    // जर फोनने रिकामा डेटा पाठवला (PWA बगमुळे)
+    if (!name && !tel) {
+      if (isStandalone) {
+        alert('इन्स्टॉल केलेल्या अ‍ॅपमध्ये (PWA) मोबाईल कॉन्टॅक्ट ब्लॉक करत आहे. कृपया ही लिंक थेट Google Chrome ब्राउझरमध्ये उघडून वापरा.');
+      } else {
+        alert('निवडलेल्या कॉन्टॅक्टमध्ये नाव किंवा नंबर आढळला नाही.');
       }
+      return;
     }
 
-    // मोबाईल नंबर भरणे
-    for (let id of target.tels) {
-      let el = document.getElementById(id);
-      if (el && tel) {
-        el.value = tel;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        break;
-      }
+    // फॉर्मनुसार ID ठरवणे
+    let nameId = '';
+    let telId = '';
+
+    if (form === 'est') { nameId = 'est-client'; telId = 'est-contact'; }
+    else if (form === 'inv') { nameId = 'inv-client'; telId = 'inv-contact'; }
+    else if (form === 'pay') { nameId = 'pay-client'; telId = 'pay-contact'; }
+    else if (form === 'msr') { nameId = 'msr-client'; telId = 'msr-contact'; }
+    else if (form === 'ord') { nameId = 'merchant-name'; telId = 'merchant-contact'; }
+
+    const nameEl = document.getElementById(nameId);
+    const telEl = document.getElementById(telId);
+
+    if (nameEl && name) {
+      nameEl.value = name;
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-  } catch (error) {
-    console.log('Contact picker cancelled or error:', error);
+    if (telEl && tel) {
+      telEl.value = tel;
+      telEl.dispatchEvent(new Event('input', { bubbles: true }));
+      telEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+  } catch (err) {
+    console.error('Contact Picker Error:', err);
   }
 }
-
 
 
 
