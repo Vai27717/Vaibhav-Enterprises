@@ -3682,19 +3682,89 @@ function detectTranslationSource(values, target) {
   return /[\u0900-\u097F]/.test(joined) ? "mr" : "en";
 }
 
+// Mobile browsers can reject very long Apps Script JSONP URLs.
+// Split long fields and send small URL-safe batches instead of one large request.
+function splitTranslationValue(value, maxLength) {
+  const text = String(value ?? "");
+  if (text.length <= maxLength) return [text];
+
+  const words = text.match(/\S+\s*/g) || [text];
+  const parts = [];
+  let current = "";
+
+  words.forEach(word => {
+    if (word.length > maxLength) {
+      if (current) { parts.push(current); current = ""; }
+      for (let i = 0; i < word.length; i += maxLength) {
+        parts.push(word.slice(i, i + maxLength));
+      }
+      return;
+    }
+    if (current.length + word.length > maxLength) {
+      if (current) parts.push(current);
+      current = word;
+    } else {
+      current += word;
+    }
+  });
+  if (current) parts.push(current);
+  return parts.length ? parts : [text];
+}
+
 async function translateEstimateTexts(texts, target, source) {
   const values = Array.isArray(texts) ? texts.map(v => String(v ?? "")) : [];
   const from = source || detectTranslationSource(values, target);
   if (!target || from === target) return values;
-  const result = await translationJsonp({
-    action: "translatebatch", source: from, target,
-    texts: JSON.stringify(values)
+
+  const translatedValues = values.slice();
+  const pending = [];
+
+  values.forEach((value, originalIndex) => {
+    if (!value.trim()) return;
+    splitTranslationValue(value, 250).forEach(part => {
+      pending.push({ originalIndex, part });
+    });
   });
-  if (!result || result.status !== "success" || !Array.isArray(result.translations)) {
-    throw new Error(result?.message || "Translation failed.");
+
+  // Keep each request comfortably below common mobile URL limits.
+  const batches = [];
+  let batch = [];
+  let encodedLength = 0;
+  pending.forEach(item => {
+    const itemLength = encodeURIComponent(item.part).length + 8;
+    if (batch.length && (encodedLength + itemLength > 2400 || batch.length >= 12)) {
+      batches.push(batch);
+      batch = [];
+      encodedLength = 0;
+    }
+    batch.push(item);
+    encodedLength += itemLength;
+  });
+  if (batch.length) batches.push(batch);
+
+  const piecesByIndex = values.map(() => []);
+  for (const currentBatch of batches) {
+    const result = await translationJsonp({
+      action: "translatebatch",
+      source: from,
+      target,
+      texts: JSON.stringify(currentBatch.map(item => item.part))
+    });
+    if (!result || result.status !== "success" || !Array.isArray(result.translations)) {
+      throw new Error(result?.message || "Translation failed.");
+    }
+    if (result.translations.length !== currentBatch.length) {
+      throw new Error("Translation response count mismatch.");
+    }
+    result.translations.forEach((translated, index) => {
+      piecesByIndex[currentBatch[index].originalIndex].push(String(translated ?? ""));
+    });
   }
-  if (result.translations.length !== values.length) throw new Error("Translation response count mismatch.");
-  return result.translations;
+
+  values.forEach((value, index) => {
+    if (value.trim()) translatedValues[index] = piecesByIndex[index].join("");
+  });
+  return translatedValues;
 }
 
 function getFormTranslationFields(kind) {
