@@ -1071,6 +1071,11 @@ table td{border-color:#2b4058!important}
 }
 </style>
 
+<style id="ve-translation-ui-style">
+.ve-translation-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px;padding:8px;border:1px solid #aaa;border-radius:8px}
+.ve-translation-tools select{min-width:150px;padding:7px;color:#111}
+.ve-translation-tools button{padding:7px 10px;border-radius:6px;background:#333;color:#fff}
+</style>
 </head>
 
 
@@ -1208,13 +1213,13 @@ table td{border-color:#2b4058!important}
   <h2>Estimate</h2>
   <div class="mt-2 mb-3">
     <label class="muted" for="estimate-language">Output Language / भाषा</label>
-    <select id="estimate-language" class="w-full md:w-64" onchange="localStorage.setItem('ve_estimate_language', this.value)">
+    <select id="estimate-language" class="w-full md:w-64" onchange="setOutputLanguage(this.value)">
       <option value="en">English</option>
       <option value="mr">मराठी (Marathi)</option>
       <option value="hi">हिन्दी (Hindi)</option>
     </select>
     <button type="button" class="smallbtn mt-2" onclick="translateCurrentEstimateIntoForm()">🌐 Translate Estimate</button>
-    <small class="muted block">भाषा निवडा आणि बटण दाबा. भाषांतर Estimate फॉर्ममध्ये परत येईल. PDF/WhatsApp साठीही निवडलेली भाषा वापरली जाईल.</small>
+    <small class="muted block">भाषा निवडा आणि Translate दाबा. भाषांतरानंतर मजकूर Edit करू शकता. Save केल्यावर Sheet मध्ये मूळ English मजकूरच जाईल.</small>
   </div>
   <div class="grid md:grid-cols-3 gap-2">
     <div>
@@ -1947,6 +1952,13 @@ table td{border-color:#2b4058!important}
     <span class="close" onclick="closeCompletionModal()">×</span>
 
     <h3>Work Completion</h3>
+    <div class="ve-translation-tools">
+      <label>Output Language / भाषा</label>
+      <select id="completion-language" onchange="setOutputLanguage(this.value)">
+        <option value="en">English</option><option value="mr">मराठी (Marathi)</option><option value="hi">हिन्दी (Hindi)</option>
+      </select>
+      <button type="button" onclick="translateDocumentForm('completion')">🌐 Translate Completion</button>
+    </div>
 
     <input id="c_clientName" placeholder="Client Name">
     <input id="c_clientAddress" placeholder="Client Address">
@@ -1978,6 +1990,13 @@ table td{border-color:#2b4058!important}
     <span class="close" onclick="closeAgreementModal()">×</span>
 
     <h3>Agreement</h3>
+    <div class="ve-translation-tools">
+      <label>Output Language / भाषा</label>
+      <select id="agreement-language" onchange="setOutputLanguage(this.value)">
+        <option value="en">English</option><option value="mr">मराठी (Marathi)</option><option value="hi">हिन्दी (Hindi)</option>
+      </select>
+      <button type="button" onclick="translateDocumentForm('agreement')">🌐 Translate Agreement</button>
+    </div>
 
     <!-- Client Info -->
     <label>Name</label>
@@ -3143,6 +3162,49 @@ const DEPLOY_URL = "https://script.google.com/macros/s/AKfycbyDLEiQcAvwgJotP4Yym
 
  async function saveEstimate() {
 
+    // Keep the translated/manual version for PDF and WhatsApp after Save clears the form.
+    const liveRowsForOutput = Array.from(document.querySelectorAll("#est-items .item-row")).map(row => ({
+      name: row.querySelector(".item-name")?.value || "",
+      description: row.querySelector(".item-desc")?.value || "",
+      unit: row.querySelector(".item-unit")?.value || "",
+      quantity: Number(row.querySelector(".item-qty")?.value) || 0,
+      rate: Number(row.querySelector(".item-rate")?.value) || 0
+    })).filter(it => it.name);
+    if (liveRowsForOutput.length) {
+      const liveSub = liveRowsForOutput.reduce((sum, it) => sum + it.quantity * it.rate, 0);
+      const liveDisc = Number(document.getElementById("est-discount")?.value) || 0;
+      window.__veEstimateOutputSnapshot = {
+        id: document.getElementById("est-no")?.value || "",
+        client: document.getElementById("est-client")?.value || "",
+        contact: document.getElementById("est-contact")?.value || "",
+        date: document.getElementById("est-date")?.value || "",
+        work: document.getElementById("est-work")?.value || "",
+        items: liveRowsForOutput,
+        subtotal: liveSub,
+        discount: liveDisc,
+        grandTotal: liveSub - liveSub * liveDisc / 100
+      };
+    }
+
+    // Save original English Estimate text to the app and Google Sheet.
+    if (window.__veEstimateEnglishSnapshot) {
+      const snap = window.__veEstimateEnglishSnapshot;
+      const workEl = document.getElementById("est-work");
+      if (workEl) workEl.value = snap.work;
+      const rows = Array.from(document.querySelectorAll("#est-items .item-row"));
+      rows.forEach((row, i) => {
+        const item = snap.items[i];
+        if (!item) return;
+        const n = row.querySelector(".item-name");
+        const d = row.querySelector(".item-desc");
+        const u = row.querySelector(".item-unit");
+        if (n) n.value = item.name;
+        if (d) d.value = item.desc;
+        if (u) u.value = item.unit;
+      });
+      window.__veEstimateEnglishSnapshot = null;
+    }
+
     const items = [];
     el('est-items').querySelectorAll('.item-row').forEach(div => {
         const name = div.querySelector('.item-name').value;
@@ -3603,43 +3665,92 @@ function translationJsonp(params) {
   });
 }
 
-async function translateEstimateTexts(texts, target) {
-  const source = Array.isArray(texts) ? texts.map(v => String(v ?? "")) : [];
-  if (!target || target === "en") return source;
-  const result = await translationJsonp({ action: "translatebatch", target, texts: JSON.stringify(source) });
+
+function setOutputLanguage(lang) {
+  if (!["en","mr","hi"].includes(lang)) return;
+  ["estimate-language","agreement-language","completion-language"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = lang;
+  });
+  localStorage.setItem("ve_estimate_language", lang);
+}
+
+function detectTranslationSource(values, target) {
+  if (target !== "en") return "en";
+  const joined = (values || []).join(" ");
+  // Devanagari can be Marathi or Hindi; Marathi is the reverse-translation default.
+  return /[\u0900-\u097F]/.test(joined) ? "mr" : "en";
+}
+
+async function translateEstimateTexts(texts, target, source) {
+  const values = Array.isArray(texts) ? texts.map(v => String(v ?? "")) : [];
+  const from = source || detectTranslationSource(values, target);
+  if (!target || from === target) return values;
+  const result = await translationJsonp({
+    action: "translatebatch", source: from, target,
+    texts: JSON.stringify(values)
+  });
   if (!result || result.status !== "success" || !Array.isArray(result.translations)) {
-    throw new Error(result?.message || "Google Translation failed.");
+    throw new Error(result?.message || "Translation failed.");
   }
-  if (result.translations.length !== source.length) throw new Error("Translation response count mismatch.");
+  if (result.translations.length !== values.length) throw new Error("Translation response count mismatch.");
   return result.translations;
 }
 
-async function translateCurrentEstimateIntoForm() {
-  const button = document.querySelector('#est button[onclick="translateCurrentEstimateIntoForm()"]');
-  const lang = getEstimateLanguage();
-  if (lang === "en") { alert("कृपया Marathi किंवा Hindi निवडा."); return; }
-  const rows = Array.from(document.querySelectorAll("#est-items .item-row"));
-  const workField = document.getElementById("est-work");
-  const fields = [];
-  if (workField && workField.value.trim()) fields.push({ el: workField, value: workField.value });
-  rows.forEach(row => {
-    [".item-name", ".item-desc", ".item-unit"].forEach(selector => {
-      const el = row.querySelector(selector);
-      if (el && el.value.trim()) fields.push({ el, value: el.value });
+function getFormTranslationFields(kind) {
+  if (kind === "estimate") {
+    const fields = [];
+    const work = document.getElementById("est-work");
+    if (work && work.value.trim()) fields.push(work);
+    document.querySelectorAll("#est-items .item-row").forEach(row => {
+      [".item-name",".item-desc",".item-unit"].forEach(sel => {
+        const el = row.querySelector(sel);
+        if (el && el.value.trim()) fields.push(el);
+      });
     });
-  });
-  if (!fields.length) { alert("भाषांतरासाठी Estimate मध्ये Work Title किंवा Item Details भरा."); return; }
-  try {
-    if (button) { button.disabled = true; button.textContent = "Translating..."; }
-    const translated = await translateEstimateTexts(fields.map(x => x.value), lang);
-    fields.forEach((field, i) => { field.el.value = translated[i]; field.el.dispatchEvent(new Event("input", { bubbles: true })); field.el.dispatchEvent(new Event("change", { bubbles: true })); });
-    if (typeof recalcAll === "function") recalcAll();
-    alert("Estimate चे भाषांतर पूर्ण झाले आणि मजकूर फॉर्ममध्ये अपडेट झाला. Save करायचे असल्यास Save बटण दाबा.");
-  } catch (error) {
-    alert("Translation Error: " + error.message);
-  } finally {
-    if (button) { button.disabled = false; button.textContent = "🌐 Translate Estimate"; }
+    return fields;
   }
+  const ids = kind === "agreement"
+    ? ["a_clientName","a_clientAddress","a_clientMobile","a_subject","a_rooms","a_workDesc","a_material","a_payment"]
+    : ["c_clientName","c_clientAddress","c_clientMobile","c_subject","c_workDetails"];
+  return ids.map(id => document.getElementById(id)).filter(el => el && el.value.trim());
+}
+
+async function translateDocumentForm(kind) {
+  const target = getEstimateLanguage();
+  const fields = getFormTranslationFields(kind);
+  if (!fields.length) return alert("भाषांतरासाठी आधी फॉर्ममध्ये मजकूर भरा.");
+  const values = fields.map(el => el.value);
+  const source = detectTranslationSource(values, target);
+
+  if (kind === "estimate" && source === "en" && target !== "en") {
+    window.__veEstimateEnglishSnapshot = {
+      work: document.getElementById("est-work")?.value || "",
+      items: Array.from(document.querySelectorAll("#est-items .item-row")).map(row => ({
+        name: row.querySelector(".item-name")?.value || "",
+        desc: row.querySelector(".item-desc")?.value || "",
+        unit: row.querySelector(".item-unit")?.value || ""
+      }))
+    };
+  }
+  if (source === target) return alert("फॉर्ममधील मजकूर आधीच निवडलेल्या भाषेत आहे.");
+
+  try {
+    const translated = await translateEstimateTexts(values, target, source);
+    fields.forEach((el, i) => {
+      el.value = translated[i];
+      el.dispatchEvent(new Event("input", {bubbles:true}));
+      el.dispatchEvent(new Event("change", {bubbles:true}));
+    });
+    if (kind === "estimate" && typeof recalcAll === "function") recalcAll();
+    alert("भाषांतर पूर्ण झाले. आता Manual Editing करा. PDF साठी सध्याच्या फॉर्ममधील मजकूर वापरला जाईल.");
+  } catch (err) {
+    alert("Translation Error: " + err.message);
+  }
+}
+
+async function translateCurrentEstimateIntoForm() {
+  return translateDocumentForm("estimate");
 }
 
 function estimateAmountInWords(amount, target) {
@@ -3666,6 +3777,24 @@ function escapeEstimateHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
 
+async function translatePdfStaticText(pdfDoc, target) {
+  if (!pdfDoc || !pdfDoc.body || !target || target === "en") return;
+  const walker = pdfDoc.createTreeWalker(pdfDoc.body, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!node.nodeValue || !node.nodeValue.trim()) continue;
+    if (node.parentElement && node.parentElement.closest(".ve-no-translate")) continue;
+    if (node.parentElement && ["SCRIPT","STYLE"].includes(node.parentElement.tagName)) continue;
+    nodes.push(node);
+  }
+  for (let i = 0; i < nodes.length; i += 100) {
+    const batch = nodes.slice(i, i + 100);
+    const translated = await translateEstimateTexts(batch.map(n => n.nodeValue), target, "en");
+    batch.forEach((n, j) => { n.nodeValue = translated[j]; });
+  }
+}
+
 async function shareEstimate(estNo) {
   try {
     if (window.__preparedEstimateShare && window.__preparedEstimateShare.estNo === estNo) {
@@ -3675,11 +3804,51 @@ async function shareEstimate(estNo) {
       return;
     }
 
-    const res = await fetch(`${DEPLOY_URL}?action=getsingle&estimateNumber=${encodeURIComponent(estNo)}`);
-    const r = await res.json();
-    if (!r["Estimate Number"]) return alert("Record not found for sharing");
-
-    const items = JSON.parse(r["Items"] || "[]");
+    let r;
+    let items;
+    const outputSnapshot = window.__veEstimateOutputSnapshot;
+    if (document.getElementById("est-no")?.value === estNo || outputSnapshot?.id === estNo) {
+      if (outputSnapshot?.id === estNo && document.getElementById("est-no")?.value !== estNo) {
+        items = outputSnapshot.items || [];
+        r = {
+          "Estimate Number": estNo,
+          "Customer Name": outputSnapshot.client || "",
+          "Customer Whatsapp": outputSnapshot.contact || "",
+          "Date": outputSnapshot.date || "",
+          "Work Title": outputSnapshot.work || "",
+          "Items": JSON.stringify(items),
+          "Subtotal": outputSnapshot.subtotal || 0,
+          "Discount": outputSnapshot.discount || 0,
+          "Grand Total": outputSnapshot.grandTotal || 0
+        };
+      } else {
+      items = Array.from(document.querySelectorAll("#est-items .item-row")).map(row => ({
+        name: row.querySelector(".item-name")?.value || "",
+        description: row.querySelector(".item-desc")?.value || "",
+        unit: row.querySelector(".item-unit")?.value || "",
+        quantity: Number(row.querySelector(".item-qty")?.value) || 0,
+        rate: Number(row.querySelector(".item-rate")?.value) || 0
+      })).filter(it => it.name);
+      const subtotalNow = items.reduce((sum, it) => sum + it.quantity * it.rate, 0);
+      const discountNow = Number(document.getElementById("est-discount")?.value) || 0;
+      r = {
+        "Estimate Number": estNo,
+        "Customer Name": document.getElementById("est-client")?.value || "",
+        "Customer Whatsapp": document.getElementById("est-contact")?.value || "",
+        "Date": document.getElementById("est-date")?.value || "",
+        "Work Title": document.getElementById("est-work")?.value || "",
+        "Items": JSON.stringify(items),
+        "Subtotal": subtotalNow.toFixed(2),
+        "Discount": discountNow,
+        "Grand Total": (subtotalNow - subtotalNow * discountNow / 100).toFixed(2)
+      };
+      }
+    } else {
+      const res = await fetch(`${DEPLOY_URL}?action=getsingle&estimateNumber=${encodeURIComponent(estNo)}`);
+      r = await res.json();
+      if (!r["Estimate Number"]) return alert("Record not found for sharing");
+      items = JSON.parse(r["Items"] || "[]");
+    }
     const lang = getEstimateLanguage();
     const rawWebsite = (DATA.company && DATA.company.website) ? DATA.company.website.trim() : "";
     const website = rawWebsite ? (/^https?:\/\//i.test(rawWebsite) ? rawWebsite : "https://" + rawWebsite) : "";
@@ -3694,10 +3863,9 @@ async function shareEstimate(estNo) {
     const L = Object.fromEntries(labels.map((key, i) => [key, translatedLabels[i]]));
 
     // Translate only human-readable text. IDs, dates, quantities, rates and amounts remain unchanged.
-    const translatable = [];
-    items.forEach(it => { translatable.push(it.name || "", it.description || "", it.unit || ""); });
     const amountWordsLocalized = estimateAmountInWords(r["Grand Total"] || 0, lang);
-    const translatedItems = await translateEstimateTexts(translatable, lang);
+    const translatedItems = [];
+    items.forEach(it => translatedItems.push(it.name || "", it.description || "", it.unit || ""));
 
     const lines = [];
     lines.push('🧾 ' + L["Estimate Details"], '', '*Vaibhav Enterprises*', '', '_' + L["Dear Sir/Madam"] + '_');
@@ -3749,11 +3917,27 @@ async function shareEstimate(estNo) {
 async function exportEstimatePDF() {
   try {
     const lang = getEstimateLanguage();
-    const id = el("est-no").value;
-    const rec = DATA.estimates.find(x => x.id === id) || {
-      id, client: el("est-client").value, contact: el("est-contact").value,
-      date: el("est-date").value, work: el("est-work").value,
-      items: [], subtotal: 0, discount: 0, grandTotal: 0
+    const id = el("est-no").value || window.__veEstimateOutputSnapshot?.id || "";
+    const currentItems = Array.from(document.querySelectorAll("#est-items .item-row")).map(row => ({
+      name: row.querySelector(".item-name")?.value || "",
+      description: row.querySelector(".item-desc")?.value || "",
+      unit: row.querySelector(".item-unit")?.value || "",
+      quantity: Number(row.querySelector(".item-qty")?.value) || 0,
+      rate: Number(row.querySelector(".item-rate")?.value) || 0
+    })).filter(it => it.name);
+    const currentSubtotal = currentItems.reduce((sum, it) => sum + it.quantity * it.rate, 0);
+    const currentDiscount = Number(el("est-discount").value) || 0;
+    const outputSnap = window.__veEstimateOutputSnapshot?.id === id ? window.__veEstimateOutputSnapshot : null;
+    const rec = outputSnap && !currentItems.length ? outputSnap : {
+      id,
+      client: el("est-client").value,
+      contact: el("est-contact").value,
+      date: el("est-date").value,
+      work: el("est-work").value,
+      items: currentItems,
+      subtotal: currentSubtotal,
+      discount: currentDiscount,
+      grandTotal: currentSubtotal - currentSubtotal * currentDiscount / 100
     };
     const c = DATA.company || {};
     const cname = c.name || "Vaibhav Enterprises";
@@ -3767,20 +3951,18 @@ async function exportEstimatePDF() {
     (rec.items || []).forEach(it => { itemTexts.push(it.name || "", it.description || "", it.unit || ""); });
     itemTexts.push(rec.work || "");
     const companyTexts = [cname, c.address || "", c.website || "", c.regNo || ""];
-    const all = labels.concat(itemTexts);
-    const translated = await translateEstimateTexts(all, lang);
+    const translated = await translateEstimateTexts(labels, lang, "en");
     const T = Object.fromEntries(labels.map((x, i) => [x, translated[i]]));
-    const offset = labels.length;
     const company = companyTexts;
-    const translatedItemTexts = translated.slice(offset, offset + itemTexts.length);
-    const translatedWork = translatedItemTexts[(rec.items || []).length * 3] || rec.work || "";
+    const translatedItemTexts = [];
+    const translatedWork = rec.work || "";
     const translatedAmountWords = estimateAmountInWords(rec.grandTotal, lang);
 
     const esc = escapeEstimateHtml;
     const rows = (rec.items || []).map((it, i) => {
-      const name = translatedItemTexts[i * 3] || it.name || "";
-      const desc = translatedItemTexts[i * 3 + 1] || "";
-      const unit = translatedItemTexts[i * 3 + 2] || it.unit || "";
+      const name = it.name || "";
+      const desc = it.description || "";
+      const unit = it.unit || "";
       const amount = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
       return `<tr><td><b>${esc(name)}</b>${desc ? `<div class="desc">${esc(desc).replace(/\r?\n/g, '<br>')}</div>` : ''}</td><td>${esc(it.quantity)}</td><td>${esc(unit)}</td><td>${money(it.rate)}</td><td>${money(amount)}</td></tr>`;
     }).join("");
@@ -3933,11 +4115,19 @@ function saveCompletion(){
 
 
    // -------- Construction Type Logic --------
-function generateCompletionPDF() {
-  const d = JSON.parse(
-    localStorage.getItem("completion_" + estimateSelect.value)
-  );
-  if (!d) return alert("Save completion first");
+async function generateCompletionPDF() {
+  const d = {
+    estimateNo: estimateSelect.value,
+    clientName: document.getElementById("c_clientName").value,
+    clientAddress: document.getElementById("c_clientAddress").value,
+    clientMobile: document.getElementById("c_clientMobile").value,
+    subject: document.getElementById("c_subject").value,
+    workDetails: document.getElementById("c_workDetails").value,
+    startDate: document.getElementById("c_startDate").value,
+    endDate: document.getElementById("c_endDate").value,
+    totalAmount: document.getElementById("c_totalAmount").value
+  };
+  if (!d.estimateNo) return alert("आधी Estimate निवडा.");
 
   // -------- Owner Name Logic --------
   const ownerName = d.clientName || "House Owner";
@@ -4042,16 +4232,16 @@ function generateCompletionPDF() {
 
     <p><b>To,</b></p>
 
-    <p><b>Name:</b> ${ownerName}</p>
-    <p><b>Address:</b> ${d.clientAddress || ""}</p>
-    <p><b>Mobile:</b> ${d.clientMobile || ""}</p>
+    <p><b>Name:</b> <span class="ve-no-translate">${ownerName}</span></p>
+    <p><b>Address:</b> <span class="ve-no-translate">${d.clientAddress || ""}</span></p>
+    <p><b>Mobile:</b> <span class="ve-no-translate">${d.clientMobile || ""}</span></p>
 
-    <p><b>Subject:</b> ${d.subject}</p>
-    <p><b>Construction Period:</b> ${d.startDate} to ${d.endDate}</p>
-    <p><b>Total Amount:</b> ₹ ${d.totalAmount}</p>
+    <p><b>Subject:</b> <span class="ve-no-translate">${d.subject}</span></p>
+    <p><b>Construction Period:</b> <span class="ve-no-translate">${d.startDate} to ${d.endDate}</span></p>
+    <p><b>Total Amount:</b> <span class="ve-no-translate">₹ ${d.totalAmount}</span></p>
 
     <p><b>Work Details:</b></p>
-    <p>${formattedItems}</p>
+    <p><span class="ve-no-translate">${formattedItems}</span></p>
 
      
 ${
@@ -4166,6 +4356,11 @@ ${
   </html>
   `);
 
+  try {
+    await translatePdfStaticText(w.document, getEstimateLanguage());
+  } catch (translationError) {
+    console.error("Completion PDF static translation failed:", translationError);
+  }
   w.print();
 }
 
@@ -4273,16 +4468,30 @@ function saveAgreement() {
 
 
 
-function printAgreement() {
+async function printAgreement() {
 
-  const d = JSON.parse(
-    localStorage.getItem("agreement_" + estimateSelect.value)
-  );
-
-  if (!d) {
-    alert("Save Agreement first");
+  if (!estimateSelect.value) {
+    alert("आधी Estimate निवडा.");
     return;
   }
+  const totalSqftNow = Number(document.getElementById("a_totalSqft").value) || 0;
+  const rateNow = Number(document.getElementById("a_costPerSqft").value) || 0;
+  const d = {
+    estimateNo: estimateSelect.value,
+    clientName: document.getElementById("a_clientName").value,
+    clientAddress: document.getElementById("a_clientAddress").value,
+    clientMobile: document.getElementById("a_clientMobile").value,
+    subject: document.getElementById("a_subject").value,
+    roomDimensions: document.getElementById("a_rooms").value,
+    totalSqft: totalSqftNow,
+    ratePerSqft: rateNow,
+    totalAmount: Number(document.getElementById("a_totalAmount").value) || totalSqftNow * rateNow,
+    workDescription: document.getElementById("a_workDesc").value,
+    materialInUse: document.getElementById("a_material").value,
+    startDate: document.getElementById("a_startDate").value,
+    endDate: document.getElementById("a_endDate").value,
+    paymentSchedule: document.getElementById("a_payment").value
+  };
 
   const ownerName = d.clientName || "House Owner";
   const today = new Date().toLocaleDateString("en-GB");
@@ -4454,13 +4663,13 @@ function printAgreement() {
 
     <p><b>To,</b></p>
 
-    <p><b>Name:</b> ${ownerName}</p>
+    <p><b>Name:</b> <span class="ve-no-translate">${ownerName}</span></p>
 
-    <p><b>Address:</b> ${d.clientAddress || ""}</p>
+    <p><b>Address:</b> <span class="ve-no-translate">${d.clientAddress || ""}</span></p>
 
-    <p><b>Mobile:</b> ${d.clientMobile || ""}</p>
+    <p><b>Mobile:</b> <span class="ve-no-translate">${d.clientMobile || ""}</span></p>
 
-    <p><b>Subject:</b> ${d.subject || ""}</p>
+    <p><b>Subject:</b> <span class="ve-no-translate">${d.subject || ""}</span></p>
 
     <div class="line">
       ______________________________________________________________________________________________________________________
@@ -4468,14 +4677,14 @@ function printAgreement() {
 
     <p><b>Room Dimensions:</b></p>
 
-    <p>${(d.roomDimensions || "").replace(/\n/g, "<br>")}</p>
+    <p><span class="ve-no-translate">${(d.roomDimensions || "").replace(/\n/g, "<br>")}</span></p>
 
     <p style="color:red;">
-      <b>Total Square Feet:</b> ${d.totalSqft || 0}
+      <b>Total Square Feet:</b> <span class="ve-no-translate">${d.totalSqft || 0}</span>
     </p>
 
     <p style="color:red;">
-      <b>Total Amount:</b> ₹ ${totalAmount}
+      <b>Total Amount:</b> <span class="ve-no-translate">₹ ${totalAmount}</span>
     </p>
 
     <p>
@@ -4491,19 +4700,19 @@ function printAgreement() {
 
     <p><b>Work Description:</b></p>
 
-    <p>${(d.workDescription || "").replace(/\n/g, "<br>")}</p>
+    <p><span class="ve-no-translate">${(d.workDescription || "").replace(/\n/g, "<br>")}</span></p>
 
     <p><b>Material In Use This Project:</b></p>
 
-    <p>${(d.materialInUse || "").replace(/\n/g, "<br>")}</p>
+    <p><span class="ve-no-translate">${(d.materialInUse || "").replace(/\n/g, "<br>")}</span></p>
 
     <p><b>Working Period:</b></p>
 
-    <p>${d.startDate || ""} to ${d.endDate || ""}</p>
+    <p><span class="ve-no-translate">${d.startDate || ""} to ${d.endDate || ""}</span></p>
 
     <p><b>Payment Schedule:</b></p>
 
-    <p>${(d.paymentSchedule || "").replace(/\n/g, "<br>")}</p>
+    <p><span class="ve-no-translate">${(d.paymentSchedule || "").replace(/\n/g, "<br>")}</span></p>
 
     
     <!-- NOTES / TERMS AND CONDITIONS -->
@@ -4770,10 +4979,13 @@ ${
 
   w.focus();
 
-  // Wait for the document to render before printing
-  w.onload = function () {
-    w.print();
-  };
+  try {
+    await translatePdfStaticText(w.document, getEstimateLanguage());
+  } catch (translationError) {
+    console.error("Agreement PDF static translation failed:", translationError);
+  }
+
+  w.print();
 
 }
 
