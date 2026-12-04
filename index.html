@@ -2750,62 +2750,65 @@ function refreshMaterialsDatalist() {
 }
 
 
-
-
-/* ---------- Contact picker (Mobile Fixed v3) ---------- */
-async function pickContact(form) {
-  function fillContact(name, tel) {
-    let nameField = '';
-    let contactField = '';
-
-    if (form === 'est') { nameField = 'est-client'; contactField = 'est-contact'; }
-    else if (form === 'inv') { nameField = 'inv-client'; contactField = 'inv-contact'; }
-    else if (form === 'pay') { nameField = 'pay-client'; contactField = 'pay-contact'; }
-    else if (form === 'msr') { nameField = 'msr-client'; contactField = 'msr-contact'; }
-    else if (form === 'ord') { nameField = 'merchant-name'; contactField = 'merchant-contact'; }
-
-    // कॉन्टॅक्ट विंडो बंद झाल्यावर 100ms थांबून डेटा भरणे
-    setTimeout(() => {
-      const nameEl = document.getElementById(nameField);
-      const telEl = document.getElementById(contactField);
-
-      if (nameEl && name) {
-        nameEl.value = name.trim();
-        nameEl.setAttribute('value', name.trim());
-        nameEl.dispatchEvent(new Event('input', { bubbles: true }));
-        nameEl.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-
-      if (telEl && tel) {
-        const cleanTel = tel.replace(/[\s\-\(\)]/g, '');
-        telEl.value = cleanTel;
-        telEl.setAttribute('value', cleanTel);
-        telEl.dispatchEvent(new Event('input', { bubbles: true }));
-        telEl.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }, 100);
+/* ---------- Smart Contact Picker (Auto-Detect Fields) ---------- */
+async function pickContact(form, btnElement) {
+  if (!('contacts' in navigator && 'select' in navigator.contacts)) {
+    alert('Contact picker supported nahi.');
+    return;
   }
 
-  if ('contacts' in navigator && 'select' in navigator.contacts) {
-    try {
-      const list = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-      if (!list || list.length === 0) return;
+  try {
+    const list = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+    if (!list || list.length === 0) return;
 
-      const c = list[0];
-      const name = (c.name && c.name.length > 0) ? c.name[0] : '';
-      const tel = (c.tel && c.tel.length > 0) ? c.tel[0] : '';
+    const c = list[0];
+    const name = (c.name && c.name.length > 0) ? c.name[0].trim() : '';
+    const tel = (c.tel && c.tel.length > 0) ? c.tel[0].replace(/[\s\-\(\)]/g, '') : '';
 
-      // नेमका कोणता डेटा आला आहे हे तपासण्यासाठी तात्पुरता अलर्ट:
-      alert('Selected: ' + name + ' | ' + tel);
+    // 1. आधी ठरलेल्या ID नुसार भरणे
+    const map = {
+      'est': ['est-client', 'est-contact'],
+      'inv': ['inv-client', 'inv-contact'],
+      'pay': ['pay-client', 'pay-contact'],
+      'msr': ['msr-client', 'msr-contact'],
+      'ord': ['merchant-name', 'merchant-contact']
+    };
 
-      fillContact(name, tel);
-    } catch (error) {
-      alert('Error: ' + error.message);
+    let nameEl = map[form] ? document.getElementById(map[form][0]) : null;
+    let telEl = map[form] ? document.getElementById(map[form][1]) : null;
+
+    // 2. जर ID सापडला नाही, तर बटणाच्या जवळचे इनपुट बॉक्स आपोआप शोधणे
+    if ((!nameEl || !telEl) && btnElement) {
+      const container = btnElement.closest('div, tr, form, section') || btnElement.parentElement;
+      const inputs = container.querySelectorAll('input[type="text"], input[type="tel"], input[type="number"], input:not([type])');
+      if (inputs.length >= 2) {
+        nameEl = inputs[0];
+        telEl = inputs[1];
+      }
     }
-  } else {
-    alert('Contact picker supported nahi.');
+
+    if (nameEl && name) {
+      nameEl.value = name;
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    if (telEl && tel) {
+      telEl.value = tel;
+      telEl.dispatchEvent(new Event('input', { bubbles: true }));
+      telEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    if (!nameEl && !telEl) {
+      alert('Input box sapadla nahi! Nav: ' + name + ', Number: ' + tel);
+    }
+
+  } catch (err) {
+    console.log('Contact cancelled or error:', err);
   }
 }
+
+
 
 
 
