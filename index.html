@@ -2750,69 +2750,6 @@ function refreshMaterialsDatalist() {
 }
 
 
-/* ---------- Contact picker (Final Working Version) ---------- */
-async function pickContact(form) {
-  // 1. जर PWA (Installed App) मधून उघडले असेल तर सूचना देणे
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-  
-  if (!('contacts' in navigator && 'select' in navigator.contacts)) {
-    alert('तुमचा ब्राउझर Contact Picker सपोर्ट करत नाही. कृपया थेट Chrome ब्राउझरमध्ये लिंक उघडा.');
-    return;
-  }
-
-  try {
-    const list = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-    alert("Raw Data: " + JSON.stringify(list)); // ही ओळ नक्की डेटा काय येतोय ते दाखवेल
-    if (!list || list.length === 0) {
-      return; // युजरने Cancel दाबले
-    }
-
-    const c = list[0];
-    const name = (c.name && c.name.length > 0) ? String(c.name[0]).trim() : '';
-    const tel = (c.tel && c.tel.length > 0) ? String(c.tel[0]).replace(/[\s\-\(\)]/g, '') : '';
-
-    // जर फोनने रिकामा डेटा पाठवला (PWA बगमुळे)
-    if (!name && !tel) {
-      if (isStandalone) {
-        alert('इन्स्टॉल केलेल्या अ‍ॅपमध्ये (PWA) मोबाईल कॉन्टॅक्ट ब्लॉक करत आहे. कृपया ही लिंक थेट Google Chrome ब्राउझरमध्ये उघडून वापरा.');
-      } else {
-        alert('निवडलेल्या कॉन्टॅक्टमध्ये नाव किंवा नंबर आढळला नाही.');
-      }
-      return;
-    }
-
-    // फॉर्मनुसार ID ठरवणे
-    let nameId = '';
-    let telId = '';
-
-    if (form === 'est') { nameId = 'est-client'; telId = 'est-contact'; }
-    else if (form === 'inv') { nameId = 'inv-client'; telId = 'inv-contact'; }
-    else if (form === 'pay') { nameId = 'pay-client'; telId = 'pay-contact'; }
-    else if (form === 'msr') { nameId = 'msr-client'; telId = 'msr-contact'; }
-    else if (form === 'ord') { nameId = 'merchant-name'; telId = 'merchant-contact'; }
-
-    const nameEl = document.getElementById(nameId);
-    const telEl = document.getElementById(telId);
-
-    if (nameEl && name) {
-      nameEl.value = name;
-      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
-      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
-    if (telEl && tel) {
-      telEl.value = tel;
-      telEl.dispatchEvent(new Event('input', { bubbles: true }));
-      telEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
-  } catch (err) {
-    console.error('Contact Picker Error:', err);
-  }
-}
-
-
-
 
 /* -------------------------------------------------------------
  * 📈 HOME SUMMARY / REPORTING
@@ -12696,5 +12633,212 @@ function getCompanySignatureHtml(){
 })();
 </script>
 
+<!-- ================= SMART CONTACT SYSTEM (VCF + AUTO-SAVE) ================= -->
+<div id="customContactModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:99999; align-items:center; justify-content:center; padding:15px;">
+  <div style="background:#2c2c2c; color:#fff; width:100%; max-width:450px; border-radius:12px; padding:16px; box-shadow:0 10px 25px rgba(0,0,0,0.6); border:1px solid #555;">
+    
+    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #444; padding-bottom:10px; margin-bottom:10px;">
+      <h3 style="margin:0; font-size:18px; font-weight:bold; color:#38bdf8;">📒 Select Contact (<span id="contactCount">0</span>)</h3>
+      <button type="button" onclick="closeContactModal()" style="background:#ef4444; padding:4px 10px; border-radius:6px; box-shadow:none;">✕</button>
+    </div>
+
+    <!-- Search Box -->
+    <input type="text" id="contactSearchInput" placeholder="🔍 नाव किंवा मोबाईल नंबर शोधा..." oninput="renderContactList()" style="width:100%; padding:10px; margin-bottom:10px; border-radius:8px; background:#3a3a3a; color:#fff; border:1px solid #0ea5e9;">
+
+    <!-- Import VCF & Add New Buttons -->
+    <div style="display:flex; gap:8px; margin-bottom:10px;">
+      <label style="flex:1; background:#10b981; color:#fff; text-align:center; padding:8px; border-radius:6px; font-size:13px; font-weight:600; cursor:pointer;">
+        📥 Import .vcf File
+        <input type="file" id="vcfFileInput" accept=".vcf" onchange="importVCFFile(event)" style="display:none;">
+      </label>
+      <button type="button" onclick="addNewContactManually()" style="flex:1; background:#0ea5e9; padding:8px; font-size:13px; box-shadow:none;">➕ Add New</button>
+    </div>
+
+    <!-- Contact List -->
+    <div id="customContactList" style="max-height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+  </div>
+</div>
+
+<script>
+/* ---------- 1. कॉन्टॅक्ट्स स्टोरेज आणि व्यवस्थापन ---------- */
+const CONTACT_STORAGE_KEY = 've_smart_contacts_v1';
+let activeContactForm = '';
+
+function getSavedContacts() {
+  try {
+    return JSON.parse(localStorage.getItem(CONTACT_STORAGE_KEY)) || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveContactToDB(name, tel) {
+  name = (name || '').trim();
+  tel = (tel || '').replace(/[\s\-\(\)]/g, '').trim();
+  if (!name && !tel) return;
+
+  let contacts = getSavedContacts();
+  // जर नंबर किंवा नाव आधीच असेल तर अपडेट करा, नाहीतर नवीन जोडा
+  const existingIndex = contacts.findIndex(c => (tel && c.tel === tel) || (name && c.name.toLowerCase() === name.toLowerCase()));
+  
+  if (existingIndex > -1) {
+    if (name) contacts[existingIndex].name = name;
+    if (tel) contacts[existingIndex].tel = tel;
+  } else {
+    contacts.unshift({ name: name || 'Unknown', tel: tel });
+  }
+
+  localStorage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(contacts));
+}
+
+/* ---------- 2. VCF (vCard) फाईल इम्पोर्ट करणे ---------- */
+function importVCFFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const text = e.target.result;
+    const cards = text.split(/END:VCARD/i);
+    let contacts = getSavedContacts();
+    let addedCount = 0;
+
+    // वेगाने तपासण्यासाठी Set वापरणे
+    const existingSet = new Set(contacts.map(c => c.tel + '|' + c.name.toLowerCase()));
+
+    cards.forEach(card => {
+      const fnMatch = card.match(/^FN(?:;[^:]*)?:(.*)$/im);
+      const telMatch = card.match(/^TEL(?:;[^:]*)?:(.*)$/im);
+
+      if (fnMatch || telMatch) {
+        let name = fnMatch ? fnMatch[1].trim() : '';
+        let tel = telMatch ? telMatch[1].replace(/[\s\-\(\)]/g, '').trim() : '';
+
+        if (name || tel) {
+          const key = tel + '|' + name.toLowerCase();
+          if (!existingSet.has(key)) {
+            contacts.push({ name: name || 'No Name', tel: tel });
+            existingSet.add(key);
+            addedCount++;
+          }
+        }
+      }
+    });
+
+    // नावानुसार A-Z क्रम लावणे
+    contacts.sort((a, b) => a.name.localeCompare(b.name));
+    localStorage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(contacts));
+    
+    alert(`✅ यशस्वीरित्या ${addedCount} नवीन कॉन्टॅक्ट्स सेव्ह झाले! (एकूण: ${contacts.length})`);
+    renderContactList();
+    event.target.value = ''; // फाईल इनपुट रिसेट
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- 3. कॉन्टॅक्ट पिकर विंडो उघडणे व डेटा भरणे ---------- */
+function pickContact(form) {
+  activeContactForm = form;
+  document.getElementById('contactSearchInput').value = '';
+  document.getElementById('customContactModal').style.display = 'flex';
+  renderContactList();
+  setTimeout(() => document.getElementById('contactSearchInput').focus(), 100);
+}
+
+function closeContactModal() {
+  document.getElementById('customContactModal').style.display = 'none';
+}
+
+function renderContactList() {
+  const query = (document.getElementById('contactSearchInput').value || '').toLowerCase().trim();
+  const contacts = getSavedContacts();
+  document.getElementById('contactCount').innerText = contacts.length;
+
+  const listEl = document.getElementById('customContactList');
+  const filtered = contacts.filter(c => 
+    c.name.toLowerCase().includes(query) || c.tel.includes(query)
+  ).slice(0, 100); // एकावेळी जास्तीत जास्त १०० दाखवणे जेणेकरून अ‍ॅप फास्ट राहील
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div style="text-align:center; padding:20px; color:#aaa;">कोणताही कॉन्टॅक्ट सापडला नाही.<br>वरच्या <b>Import .vcf File</b> बटणावरून फोनचे कॉन्टॅक्ट्स अपलोड करा किंवा <b>Add New</b> दाबा.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(c => `
+    <div onclick="selectCustomContact('${c.name.replace(/'/g, "\\'")}', '${c.tel.replace(/'/g, "\\'")}')" 
+         style="background:#3a3a3a; padding:10px; border-radius:8px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; border:1px solid #555;">
+      <div>
+        <div style="font-weight:600; font-size:15px; color:#fff;">${c.name}</div>
+        <div style="font-size:13px; color:#38bdf8;">${c.tel || 'No Number'}</div>
+      </div>
+      <span style="background:#0ea5e9; padding:4px 8px; border-radius:4px; font-size:12px;">Select</span>
+    </div>
+  `).join('');
+}
+
+function selectCustomContact(name, tel) {
+  const map = {
+    'est': ['est-client', 'est-contact'],
+    'inv': ['inv-client', 'inv-contact'],
+    'pay': ['pay-client', 'pay-contact'],
+    'msr': ['msr-client', 'msr-contact'],
+    'ord': ['merchant-name', 'merchant-contact']
+  };
+
+  const fields = map[activeContactForm];
+  if (fields) {
+    const nameEl = document.getElementById(fields[0]);
+    const telEl = document.getElementById(fields[1]);
+
+    if (nameEl) {
+      nameEl.value = name;
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (telEl) {
+      telEl.value = tel;
+      telEl.dispatchEvent(new Event('input', { bubbles: true }));
+      telEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  closeContactModal();
+}
+
+function addNewContactManually() {
+  const name = prompt('क्लायंटचे नाव टाका:');
+  if (!name) return;
+  const tel = prompt('मोबाईल नंबर टाका:') || '';
+  saveContactToDB(name, tel);
+  selectCustomContact(name, tel);
+}
+
+/* ---------- 4. फॉर्ममध्ये नवीन नाव/नंबर टाकल्यावर ऑटोमॅटिक सेव्ह करणे ---------- */
+document.addEventListener('DOMContentLoaded', () => {
+  const pairs = [
+    ['est-client', 'est-contact'],
+    ['inv-client', 'inv-contact'],
+    ['pay-client', 'pay-contact'],
+    ['msr-client', 'msr-contact'],
+    ['merchant-name', 'merchant-contact']
+  ];
+
+  pairs.forEach(([nameId, telId]) => {
+    const nameEl = document.getElementById(nameId);
+    const telEl = document.getElementById(telId);
+
+    const autoSaveHandler = () => {
+      if (nameEl && telEl && nameEl.value.trim() && telEl.value.trim()) {
+        saveContactToDB(nameEl.value, telEl.value);
+      }
+    };
+
+    if (nameEl) nameEl.addEventListener('change', autoSaveHandler);
+    if (telEl) telEl.addEventListener('change', autoSaveHandler);
+  });
+});
+</script>
+
+
+ 
 </body>
 </html>
