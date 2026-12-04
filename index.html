@@ -2752,7 +2752,7 @@ function refreshMaterialsDatalist() {
 
 
 
-/* ---------- Contact picker (Mobile Fixed v2) ---------- */
+/* ---------- Contact picker (Mobile Fixed v3) ---------- */
 async function pickContact(form) {
   function fillContact(name, tel) {
     let nameField = '';
@@ -2764,65 +2764,49 @@ async function pickContact(form) {
     else if (form === 'msr') { nameField = 'msr-client'; contactField = 'msr-contact'; }
     else if (form === 'ord') { nameField = 'merchant-name'; contactField = 'merchant-contact'; }
 
-    // el() ऐवजी थेट getElementById वापरले आहे जेणेकरून एरर येणार नाही
-    const nameEl = document.getElementById(nameField);
-    const telEl = document.getElementById(contactField);
+    // कॉन्टॅक्ट विंडो बंद झाल्यावर 100ms थांबून डेटा भरणे
+    setTimeout(() => {
+      const nameEl = document.getElementById(nameField);
+      const telEl = document.getElementById(contactField);
 
-    if (!nameEl || !telEl) {
-      alert('Error: HTML madhe "' + nameField + '" kinva "' + contactField + '" ha ID sapadla nahi!');
-      return;
-    }
+      if (nameEl && name) {
+        nameEl.value = name.trim();
+        nameEl.setAttribute('value', name.trim());
+        nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+        nameEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
 
-    if (name) {
-      nameEl.value = name.trim();
-      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
-      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
-    if (tel) {
-      // नंबरमधील स्पेस किंवा डॅश काढून टाकण्यासाठी (type="number" साठी उपयुक्त)
-      const cleanTel = tel.replace(/[\s\-\(\)]/g, '');
-      telEl.value = cleanTel;
-      telEl.dispatchEvent(new Event('input', { bubbles: true }));
-      telEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+      if (telEl && tel) {
+        const cleanTel = tel.replace(/[\s\-\(\)]/g, '');
+        telEl.value = cleanTel;
+        telEl.setAttribute('value', cleanTel);
+        telEl.dispatchEvent(new Event('input', { bubbles: true }));
+        telEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }, 100);
   }
 
-  function fallbackPrompt() {
-    const name = prompt('Contact name') || '';
-    const tel = prompt('Contact number') || '';
-    if (name || tel) {
-      fillContact(name, tel);
-    }
-  }
-
-  // Contact Picker API तपासणे
   if ('contacts' in navigator && 'select' in navigator.contacts) {
     try {
       const list = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-      
-      // जर युजरने Cancel केले तर काहीच करू नका
       if (!list || list.length === 0) return;
 
       const c = list[0];
       const name = (c.name && c.name.length > 0) ? c.name[0] : '';
       const tel = (c.tel && c.tel.length > 0) ? c.tel[0] : '';
 
-      if (!name && !tel) {
-        alert('Nivadlelya contact madhe nav kinva number nahi.');
-        return;
-      }
+      // नेमका कोणता डेटा आला आहे हे तपासण्यासाठी तात्पुरता अलर्ट:
+      alert('Selected: ' + name + ' | ' + tel);
 
       fillContact(name, tel);
     } catch (error) {
-      alert('Contact Error: ' + error.message);
-      fallbackPrompt();
+      alert('Error: ' + error.message);
     }
   } else {
-    alert('Tumcha browser kinva HTTP link Contact Picker support karat nahi.');
-    fallbackPrompt();
+    alert('Contact picker supported nahi.');
   }
 }
+
 
 
 
