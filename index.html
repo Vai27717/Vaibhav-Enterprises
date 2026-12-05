@@ -5560,103 +5560,109 @@ function deleteInvoice(invNo) {
 
 
 async function shareInvoice(invNo) { 
-    const r = DATA.invoices.find(e => e.id === invNo); 
-    if (!r) { alert("Record not found for sharing"); return; }
-
-    // Get payments linked to this invoice
-    const payments = (DATA.payments || []).filter(p => p.invoiceNo === invNo);
-    const totalReceived = payments.reduce((sum, p) => sum + (parseFloat(p.received) || 0), 0);
-    const balance = (parseFloat(r.grandTotal) || 0) - totalReceived;
-
-    const lines = [];
-    lines.push('🧾 *Invoice Details*');
-    lines.push('');
-    const c = getCompanyInfo();
-    const cname = (DATA.company && DATA.company.name) ? DATA.company.name : "Vaibhav Enterprises";
-    const website = (DATA.company && DATA.company.website) ? DATA.company.website.trim() : "";
-
-    lines.push(`*${c.name || cname}*`);
-    lines.push('');
-    lines.push('Dear Sir/Madam,');
-    lines.push('*Invoice No.:* ' + r.id);
-    lines.push('*Customer Name:* ' + r.client);
-    lines.push('*Contact No.:* ' + r.contact);
-    lines.push('*Date:* ' + formatDateToInput(r.date));
-    lines.push('');
-
-    lines.push('*Item Details:*');
-    (r.items || []).forEach(it => {
-        lines.push(`• ${it.name}`);
-        if (it.desc) lines.push(`Description: ${it.desc}`);
-        lines.push('Qty | Unit | Rate | Amount');
-        lines.push(`${it.quantity} | ${it.unit || ''} | ₹${parseFloat(it.rate).toFixed(2)} | ₹${parseFloat(it.total).toFixed(2)}`);
-    });
-
-    lines.push('');
-    lines.push('*Subtotal:* ₹' + parseFloat(r.grandTotal).toFixed(2));
-    lines.push('*Advance:* ₹' + totalReceived.toFixed(2));
-    lines.push('*Final Amount:* ₹' + balance.toFixed(2));
-    lines.push('In words: ' + numberToWords(balance) + ' only');
-    lines.push('');
-
-    if (payments.length > 0) {
-        lines.push('*Receive Advance Details:👇*');
-        lines.push('No  |    Date        |  Amount   | Type');
-        payments.forEach((p, i) => {
-            lines.push(`${i + 1}   | ${formatDateToInput(p.date)} | ₹${parseFloat(p.received).toFixed(2)} | ${p.note || 'Cash'}`);
-        });
-        lines.push('');
-    }
-
-    lines.push('Regarding,');
-    lines.push('');
-    lines.push(`${c.name || cname}`);
-    // ✅ Show website line only if it exists and not empty
-    if (website) {
-        lines.push(`For more information regarding the work, please visit the website.: ${website}`);
-    }
-
-    lines.push(`Thank you for connecting with ${cname}`);
-    lines.push('');
-
-    const message = lines.join('\n');
-    const invoicePdfBlob = await exportInvoicePDF({ share: true, record: r });
-    if (!invoicePdfBlob) {
-      alert("Invoice PDF तयार करता आली नाही. कृपया पुन्हा प्रयत्न करा.");
-      return;
-    }
-    // Keep the existing Drive file updated by its fixed name; do not create a second copy.
-    try {
-      await uploadInvoicePdfBlob(invoicePdfBlob, "Invoice.pdf", r.client, r.id);
-    } catch (driveError) {
-      console.error("Invoice Drive upload failed during WhatsApp share:", driveError);
-      alert("Invoice WhatsApp साठी तयार आहे; पण Drive Upload अयशस्वी: " + driveError.message);
-    }
-    const completionPdfBlob = await getSavedInvoiceDocumentPdf("Completion Letter", invNo);
-    if (!completionPdfBlob) {
-      alert("या Invoice साठी Completion Letter PDF अजून तयार/Save केलेली नाही. आधी Completion Letter तयार करून Save करा.");
-      return;
-    }
-    const invoicePdfFile = new File([invoicePdfBlob], `${invNo}_Invoice.pdf`, { type: "application/pdf" });
-    const completionPdfFile = new File([completionPdfBlob], `${invNo}_Completion_Letter.pdf`, { type: "application/pdf" });
-    const attachmentFiles = [invoicePdfFile, completionPdfFile];
-    if (navigator.share && navigator.canShare && navigator.canShare({ files: attachmentFiles })) {
-      await navigator.share({ files: attachmentFiles, title: 'Vaibhav Enterprises - Invoice', text: message });
-    } else {
-      [
-        { blob: invoicePdfBlob, name: `${invNo}_Invoice.pdf` },
-        { blob: completionPdfBlob, name: `${invNo}_Completion_Letter.pdf` }
-      ].forEach(fileData => {
-        const downloadUrl = URL.createObjectURL(fileData.blob);
-        const link = document.createElement("a");
-        link.href = downloadUrl;
-        link.download = fileData.name;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+  try {
+      const r = DATA.invoices.find(e => e.id === invNo); 
+      if (!r) { alert("Record not found for sharing"); return; }
+  
+      // Get payments linked to this invoice
+      const payments = (DATA.payments || []).filter(p => p.invoiceNo === invNo);
+      const totalReceived = payments.reduce((sum, p) => sum + (parseFloat(p.received) || 0), 0);
+      const balance = (parseFloat(r.grandTotal) || 0) - totalReceived;
+  
+      const lines = [];
+      lines.push('🧾 *Invoice Details*');
+      lines.push('');
+      const c = getCompanyInfo();
+      const cname = (DATA.company && DATA.company.name) ? DATA.company.name : "Vaibhav Enterprises";
+      const website = (DATA.company && DATA.company.website) ? DATA.company.website.trim() : "";
+  
+      lines.push(`*${c.name || cname}*`);
+      lines.push('');
+      lines.push('Dear Sir/Madam,');
+      lines.push('*Invoice No.:* ' + r.id);
+      lines.push('*Customer Name:* ' + r.client);
+      lines.push('*Contact No.:* ' + r.contact);
+      lines.push('*Date:* ' + formatDateToInput(r.date));
+      lines.push('');
+  
+      lines.push('*Item Details:*');
+      (r.items || []).forEach(it => {
+          lines.push(`• ${it.name}`);
+          if (it.desc) lines.push(`Description: ${it.desc}`);
+          lines.push('Qty | Unit | Rate | Amount');
+          lines.push(`${it.quantity} | ${it.unit || ''} | ₹${parseFloat(it.rate).toFixed(2)} | ₹${parseFloat(it.total).toFixed(2)}`);
       });
-      window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank');
-      alert("या डिव्हाइसवर WhatsApp PDF attachment थेट उपलब्ध नाही. Invoice आणि Completion Letter PDF डाउनलोड झाल्या आहेत; WhatsApp मध्ये दोन्ही manually attach करा.");
-    }
+  
+      lines.push('');
+      lines.push('*Subtotal:* ₹' + parseFloat(r.grandTotal).toFixed(2));
+      lines.push('*Advance:* ₹' + totalReceived.toFixed(2));
+      lines.push('*Final Amount:* ₹' + balance.toFixed(2));
+      lines.push('In words: ' + numberToWords(balance) + ' only');
+      lines.push('');
+  
+      if (payments.length > 0) {
+          lines.push('*Receive Advance Details:👇*');
+          lines.push('No  |    Date        |  Amount   | Type');
+          payments.forEach((p, i) => {
+              lines.push(`${i + 1}   | ${formatDateToInput(p.date)} | ₹${parseFloat(p.received).toFixed(2)} | ${p.note || 'Cash'}`);
+          });
+          lines.push('');
+      }
+  
+      lines.push('Regarding,');
+      lines.push('');
+      lines.push(`${c.name || cname}`);
+      // ✅ Show website line only if it exists and not empty
+      if (website) {
+          lines.push(`For more information regarding the work, please visit the website.: ${website}`);
+      }
+  
+      lines.push(`Thank you for connecting with ${cname}`);
+      lines.push('');
+  
+      const message = lines.join('\n');
+      const invoicePdfBlob = await exportInvoicePDF({ share: true, record: r });
+      if (!invoicePdfBlob) {
+        alert("Invoice PDF तयार करता आली नाही. कृपया पुन्हा प्रयत्न करा.");
+        return;
+      }
+      // Keep the existing Drive file updated by its fixed name; do not create a second copy.
+      try {
+        await uploadInvoicePdfBlob(invoicePdfBlob, "Invoice.pdf", r.client, r.id);
+      } catch (driveError) {
+        console.error("Invoice Drive upload failed during WhatsApp share:", driveError);
+        alert("Invoice WhatsApp साठी तयार आहे; पण Drive Upload अयशस्वी: " + driveError.message);
+      }
+      const completionPdfBlob = await getSavedInvoiceDocumentPdf("Completion Letter", invNo);
+      if (!completionPdfBlob) {
+        alert("या Invoice साठी Completion Letter PDF अजून तयार/Save केलेली नाही. आधी Completion Letter तयार करून Save करा.");
+        return;
+      }
+      const invoicePdfFile = new File([invoicePdfBlob], `${invNo}_Invoice.pdf`, { type: "application/pdf" });
+      const completionPdfFile = new File([completionPdfBlob], `${invNo}_Completion_Letter.pdf`, { type: "application/pdf" });
+      const attachmentFiles = [invoicePdfFile, completionPdfFile];
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: attachmentFiles })) {
+        await navigator.share({ files: attachmentFiles, title: 'Vaibhav Enterprises - Invoice', text: message });
+      } else {
+        [
+          { blob: invoicePdfBlob, name: `${invNo}_Invoice.pdf` },
+          { blob: completionPdfBlob, name: `${invNo}_Completion_Letter.pdf` }
+        ].forEach(fileData => {
+          const downloadUrl = URL.createObjectURL(fileData.blob);
+          const link = document.createElement("a");
+          link.href = downloadUrl;
+          link.download = fileData.name;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+        });
+        window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank');
+        alert("या डिव्हाइसवर WhatsApp PDF attachment थेट उपलब्ध नाही. Invoice आणि Completion Letter PDF डाउनलोड झाल्या आहेत; WhatsApp मध्ये दोन्ही manually attach करा.");
+      }
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
+    console.error("Share Invoice failed:", err);
+    alert("Share Invoice failed: " + (err?.message || err));
+  }
 }
 
 
@@ -12762,9 +12768,54 @@ function getCompanySignatureHtml(){
 // Do NOT reuse the Survey URL or Survey token here.
 const VE_INVOICE_DRIVE_URL = "https://script.google.com/macros/s/AKfycbwBxYNF51M801xuguhukce2w_Jrzt0YYX206KB3H9wsMkzRJHSruQtwCGvZ05fwg1H3bQ/exec";
 // Add the Invoice token privately before publishing the updated HTML.
-const VE_INVOICE_DRIVE_TOKEN = "b3414114-a2b9-4ebe-af73-addf39d6413b-b11306f9-b067-47e9-b06d-896c7d9201e0";
+const VE_INVOICE_DRIVE_TOKEN = "PASTE_YOUR_INVOICE_PRIVATE_TOKEN_HERE";
 
 const VE_INVOICE_UPLOAD_JOBS = new Map();
+const VE_SAVED_DOCUMENT_PDFS = new Map();
+
+// Store the exact original PDF generated from Agreement / Completion HTML.
+function veOpenPdfStore() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) return reject(new Error("या Browser मध्ये PDF storage उपलब्ध नाही."));
+    const request = indexedDB.open("VE_Invoice_Document_PDFs", 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("pdfs")) request.result.createObjectStore("pdfs");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("PDF storage उघडता आले नाही."));
+  });
+}
+
+async function veStoreSavedDocumentPdf(docType, recordNo, blob) {
+  if (!blob || blob.type !== "application/pdf") throw new Error("मूळ PDF तयार झाली नाही.");
+  const key = `${docType}::${String(recordNo || "")}`;
+  VE_SAVED_DOCUMENT_PDFS.set(key, blob);
+  const db = await veOpenPdfStore();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("pdfs", "readwrite");
+    tx.objectStore("pdfs").put(blob, key);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error("PDF जतन करता आली नाही."));
+    tx.onabort = () => reject(tx.error || new Error("PDF जतन करणे रद्द झाले."));
+  });
+  db.close();
+  return blob;
+}
+
+async function getSavedInvoiceDocumentPdf(docType, recordNo) {
+  const key = `${docType}::${String(recordNo || "")}`;
+  if (VE_SAVED_DOCUMENT_PDFS.has(key)) return VE_SAVED_DOCUMENT_PDFS.get(key);
+  const db = await veOpenPdfStore();
+  const blob = await new Promise((resolve, reject) => {
+    const tx = db.transaction("pdfs", "readonly");
+    const request = tx.objectStore("pdfs").get(key);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error || new Error("Saved PDF मिळाली नाही."));
+  });
+  db.close();
+  if (blob) VE_SAVED_DOCUMENT_PDFS.set(key, blob);
+  return blob;
+}
 
 function invoiceBlobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -12847,6 +12898,7 @@ async function saveDocumentHtmlToInvoiceDrive(documentOrHtml, docType, clientNam
   const fileName = fileNames[docType];
   if (!fileName) throw new Error("Invalid Invoice PDF type.");
   const blob = await createOriginalStylePdfBlob(documentOrHtml);
+  await veStoreSavedDocumentPdf(docType, recordNo, blob);
   return await uploadInvoicePdfBlob(blob, fileName, clientName, recordNo);
 }
 
