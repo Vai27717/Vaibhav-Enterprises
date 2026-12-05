@@ -3950,17 +3950,23 @@ async function shareEstimate(estNo) {
       return;
     }
     const agreementPdfFile = new File([agreementPdfBlob], `${estNo}_Agreement.pdf`, { type: "application/pdf" });
-    if (navigator.share && navigator.canShare && navigator.canShare({ files: [agreementPdfFile] })) {
-      await navigator.share({ files: [agreementPdfFile], title: 'Vaibhav Enterprises - Agreement', text: message });
+    // Restore the original Estimate banner attachment and add Agreement PDF.
+    const imageResponse = await fetch('./estimate-banner.png');
+    if (!imageResponse.ok) throw new Error("Estimate Banner Image not found");
+    const imageBlob = await imageResponse.blob();
+    const bannerFile = new File([imageBlob], 'estimate-banner.png', { type: imageBlob.type || 'image/png' });
+    const estimateShareFiles = [bannerFile, agreementPdfFile];
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: estimateShareFiles })) {
+      try { if (navigator.clipboard?.writeText) navigator.clipboard.writeText(message).catch(() => {}); } catch (_) {}
+      await navigator.share({ files: estimateShareFiles, title: 'Vaibhav Enterprises - Estimate', text: message });
     } else {
-      const downloadUrl = URL.createObjectURL(agreementPdfBlob);
-      const link = document.createElement("a");
-      link.href = downloadUrl;
-      link.download = `${estNo}_Agreement.pdf`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+      for (const file of estimateShareFiles) {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a"); link.href = url; link.download = file.name; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
       window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank');
-      alert("या डिव्हाइसवर WhatsApp PDF attachment थेट उपलब्ध नाही. Agreement PDF डाउनलोड झाली आहे; WhatsApp मध्ये ती manually attach करा.");
+      alert("या Browser मध्ये Image/PDF एकत्र Share समर्थित नाही. Banner आणि Agreement डाउनलोड झाले आहेत; WhatsApp मध्ये जोडा.");
     }
   } catch (err) {
     if (err.name === "AbortError") return;
@@ -4430,15 +4436,20 @@ ${
   </html>
   `);
 
+  w.document.close();
   try {
     await translatePdfStaticText(w.document, getEstimateLanguage());
   } catch (translationError) {
     console.error("Completion PDF static translation failed:", translationError);
   }
   try {
-    await saveDocumentHtmlToInvoiceDrive(w.document, "Completion Letter", d.clientName, d.invoiceNo);
-  } catch (driveError) { alert("Completion PDF Google Drive save failed: " + driveError.message); }
-  w.print();
+    const completionPdfBlob = await saveDocumentHtmlToInvoiceDrive(w.document, "Completion Letter", d.clientName, d.invoiceNo);
+    const previewUrl = URL.createObjectURL(completionPdfBlob);
+    w.location.href = previewUrl;
+  } catch (driveError) {
+    alert("Completion PDF Google Drive save failed: " + driveError.message);
+    w.print();
+  }
 }
 
 
@@ -5063,10 +5074,13 @@ ${
     console.error("Agreement PDF static translation failed:", translationError);
   }
   try {
-    await saveDocumentHtmlToInvoiceDrive(w.document, "Agreement", d.clientName, d.estimateNo);
-  } catch (driveError) { alert("Agreement PDF Google Drive save failed: " + driveError.message); }
-
-  w.print();
+    const agreementPdfBlob = await saveDocumentHtmlToInvoiceDrive(w.document, "Agreement", d.clientName, d.estimateNo);
+    const previewUrl = URL.createObjectURL(agreementPdfBlob);
+    w.location.href = previewUrl;
+  } catch (driveError) {
+    alert("Agreement PDF Google Drive save failed: " + driveError.message);
+    w.print();
+  }
 
 }
 
@@ -5642,6 +5656,8 @@ async function shareInvoice(invNo) {
       const completionPdfFile = new File([completionPdfBlob], `${invNo}_Completion_Letter.pdf`, { type: "application/pdf" });
       const attachmentFiles = [invoicePdfFile, completionPdfFile];
       if (navigator.share && navigator.canShare && navigator.canShare({ files: attachmentFiles })) {
+        // Android/WhatsApp may omit text when sharing multiple files; keep the full old message on clipboard as fallback.
+        try { if (navigator.clipboard?.writeText) navigator.clipboard.writeText(message).catch(() => {}); } catch (_) {}
         await navigator.share({ files: attachmentFiles, title: 'Vaibhav Enterprises - Invoice', text: message });
       } else {
         [
@@ -12863,28 +12879,22 @@ async function createOriginalStylePdfBlob(documentOrHtml) {
   const doc = (typeof documentOrHtml === "string")
     ? new DOMParser().parseFromString(documentOrHtml, "text/html")
     : documentOrHtml;
-  // Preserve the original document's layout and language, but always render on a white page.
+  // Render the exact Agreement/Completion document markup and its own CSS in isolation.
+  // Do not import the app's dark theme/background into the PDF renderer.
   const clone = doc.cloneNode(true);
   clone.querySelectorAll("script").forEach(script => script.remove());
-  clone.documentElement.style.background = "#ffffff";
-  clone.body.style.background = "#ffffff";
-  clone.body.style.color = clone.body.style.color || "#222222";
-  clone.body.style.printColorAdjust = "exact";
-  clone.body.style.webkitPrintColorAdjust = "exact";
+  clone.documentElement.style.backgroundColor = "#ffffff";
+  clone.body.style.backgroundColor = "#ffffff";
+  clone.body.style.backgroundImage = "none";
+  clone.body.style.margin = clone.body.style.margin || "8px";
+  const style = clone.createElement("style");
+  style.textContent = "html,body{background:#fff!important;background-image:none!important;color:#111!important;} @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}";
+  clone.head.appendChild(style);
   return await window.html2pdf().set({
-    margin: [10, 10, 10, 10],
+    margin: 0,
     filename: "document.pdf",
     image: { type: "jpeg", quality: 0.98 },
-    html2canvas: {
-      scale: 2,
-      useCORS: true,
-      logging: false,
-      backgroundColor: "#ffffff",
-      onclone: clonedDoc => {
-        clonedDoc.documentElement.style.backgroundColor = "#ffffff";
-        clonedDoc.body.style.backgroundColor = "#ffffff";
-      }
-    },
+    html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: "#ffffff" },
     jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
   }).from(clone.body).outputPdf("blob");
 }
@@ -12899,7 +12909,8 @@ async function saveDocumentHtmlToInvoiceDrive(documentOrHtml, docType, clientNam
   if (!fileName) throw new Error("Invalid Invoice PDF type.");
   const blob = await createOriginalStylePdfBlob(documentOrHtml);
   await veStoreSavedDocumentPdf(docType, recordNo, blob);
-  return await uploadInvoicePdfBlob(blob, fileName, clientName, recordNo);
+  await uploadInvoicePdfBlob(blob, fileName, clientName, recordNo);
+  return blob;
 }
 
 </script>
