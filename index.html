@@ -19,7 +19,6 @@
 <title>Vaibhav Enterprises - Smart Mobile App</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
@@ -1275,10 +1274,6 @@ table td{border-color:#2b4058!important}
 
 <button onclick="openAgreementModal()">Agreement</button>
    <button type="button" onclick="importSurveyToEstimate()">Survey Import</button>
-   <select id="est-transfer-invoice-select" class="p-2 border rounded" style="min-width:180px;max-width:100%" onchange="onInvoiceForCompletionSelect()">
-     <option value="">-- Select Invoice No --</option>
-   </select>
-   <button type="button" class="smallbtn" onclick="transferEstimateDataToInvoice()">Transfer Estimate Data to Invoice</button>
   </div>
 
 
@@ -1981,7 +1976,7 @@ table td{border-color:#2b4058!important}
 
     <input id="c_totalAmount" placeholder="Total Amount">
 
-    <button type="button" onclick="openOwnerSignature('completion')">✍️ Client Signature</button>
+    <button type="button" onclick="openOwnerSignature('completion')">✍️ Owner Signature</button>
     <button onclick="saveCompletion()">Save</button>
     <button onclick="generateCompletionPDF()">PDF</button>
   </div>
@@ -2059,7 +2054,7 @@ table td{border-color:#2b4058!important}
     <input type="date" id="a_endDate">
 
     <div class="agreement-actions" style="margin-top:10px;">
-      <button type="button" onclick="openOwnerSignature('agreement')">✍️ Client Signature</button>
+      <button type="button" onclick="openOwnerSignature('agreement')">✍️ Owner Signature</button>
       <button onclick="saveAgreement()">Save</button>
       <button onclick="printAgreement()">PDF</button>
     </div>
@@ -2640,7 +2635,6 @@ function shareVEItemListWhatsApp(){
 function renderAll() {
   renderEstimatesList();
   renderInvoicesList();
-  populateEstimateInvoiceDropdown();
   renderExpensesList();
   renderMeasurementsList();
   renderOrders(); 
@@ -3837,9 +3831,13 @@ async function translatePdfStaticText(pdfDoc, target) {
 
 async function shareEstimate(estNo) {
   try {
-    // Always run the attachment-aware path below. The older prepared-share shortcut
-    // shared only its text on some mobile browsers and bypassed Agreement.pdf.
-    window.__preparedEstimateShare = null;
+    if (window.__preparedEstimateShare && window.__preparedEstimateShare.estNo === estNo) {
+      const shareData = window.__preparedEstimateShare.data;
+      window.__preparedEstimateShare = null;
+      await navigator.share(shareData);
+      return;
+    }
+
     let r;
     let items;
     const outputSnapshot = window.__veEstimateOutputSnapshot;
@@ -3927,47 +3925,20 @@ async function shareEstimate(estNo) {
     lines.push('', '_' + L["Thank you for connecting with Vaibhav Enterprises"] + '_', '', L["Download Estimate PDF"] + ': https://vai27717.github.io/Your-Estimate/?view=customer&id=' + r["Estimate Number"]);
 
     const message = lines.join('\n');
-    const estimateRecordForPdf = {
-      id: r["Estimate Number"] || estNo,
-      client: r["Customer Name"] || "",
-      contact: r["Customer Whatsapp"] || "",
-      date: r["Date"] || "",
-      work: r["Work Title"] || "",
-      items: items || [],
-      subtotal: Number(r["Subtotal"]) || 0,
-      discount: Number(r["Discount"]) || 0,
-      grandTotal: Number(r["Grand Total"]) || 0
-    };
-    // Share Estimate message must attach Agreement PDF only.
-    // Estimate PDF is already available to the customer on the acceptance page.
-    const agreementPdfBlob = await getSavedInvoiceDocumentPdf("Agreement", estNo, r["Customer Name"] || "");
-    if (!agreementPdfBlob) {
-      alert("या Estimate साठी Agreement PDF अजून तयार/Save केलेली नाही. आधी Agreement तयार करून Save करा.");
-      return;
-    }
-    const agreementPdfFile = new File([agreementPdfBlob], `${estNo}_Agreement.pdf`, { type: "application/pdf" });
-    // Restore the original Estimate banner attachment and add Agreement PDF.
     const imageResponse = await fetch('./estimate-banner.png');
     if (!imageResponse.ok) throw new Error("Estimate Banner Image not found");
     const imageBlob = await imageResponse.blob();
-    const bannerFile = new File([imageBlob], 'estimate-banner.png', { type: imageBlob.type || 'image/png' });
-    const estimateShareFiles = [bannerFile, agreementPdfFile];
-    if (navigator.share && navigator.canShare && navigator.canShare({ files: estimateShareFiles })) {
-      try { if (navigator.clipboard?.writeText) navigator.clipboard.writeText(message).catch(() => {}); } catch (_) {}
-      await navigator.share({ files: estimateShareFiles, title: 'Vaibhav Enterprises - Estimate', text: message });
-    } else if (navigator.share && navigator.canShare && navigator.canShare({ files: [agreementPdfFile] })) {
-      // Some mobile share sheets reject mixed image + PDF files. Prioritize sending Agreement PDF.
-      try { if (navigator.clipboard?.writeText) navigator.clipboard.writeText(message).catch(() => {}); } catch (_) {}
-      await navigator.share({ files: [agreementPdfFile], title: 'Vaibhav Enterprises - Agreement', text: message });
-      alert("या Mobile वर Banner आणि PDF एकत्र Share होत नाहीत, म्हणून Agreement PDF पाठवली आहे. Banner स्वतंत्रपणे Share करता येईल.");
+    const bannerFile = new File([imageBlob], 'estimate-banner.png', { type: 'image/png' });
+
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [bannerFile] })) {
+      window.__preparedEstimateShare = {
+        estNo,
+        data: { files: [bannerFile], title: 'Vaibhav Enterprises - Estimate', text: message }
+      };
+      alert("Estimate तयार आहे. आता Share बटण पुन्हा क्लिक करा आणि WhatsApp निवडा.");
     } else {
-      for (const file of estimateShareFiles) {
-        const url = URL.createObjectURL(file);
-        const link = document.createElement("a"); link.href = url; link.download = file.name; link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-      }
+      // Fallback: open WhatsApp with translated text.
       window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank');
-      alert("या Browser मध्ये PDF थेट Share समर्थित नाही. Agreement PDF डाउनलोड झाली आहे; WhatsApp मध्ये ती manually attach करा.");
     }
   } catch (err) {
     if (err.name === "AbortError") return;
@@ -3977,7 +3948,7 @@ async function shareEstimate(estNo) {
 
 
 /* ---------- PDF Export (Estimate & Invoice) ---------- */
-async function exportEstimatePDF(options = {}) {
+async function exportEstimatePDF() {
   try {
     const lang = getEstimateLanguage();
     const id = el("est-no").value || window.__veEstimateOutputSnapshot?.id || "";
@@ -3991,7 +3962,7 @@ async function exportEstimatePDF(options = {}) {
     const currentSubtotal = currentItems.reduce((sum, it) => sum + it.quantity * it.rate, 0);
     const currentDiscount = Number(el("est-discount").value) || 0;
     const outputSnap = window.__veEstimateOutputSnapshot?.id === id ? window.__veEstimateOutputSnapshot : null;
-    const rec = options.record || (outputSnap && !currentItems.length ? outputSnap : {
+    const rec = outputSnap && !currentItems.length ? outputSnap : {
       id,
       client: el("est-client").value,
       contact: el("est-contact").value,
@@ -4001,7 +3972,7 @@ async function exportEstimatePDF(options = {}) {
       subtotal: currentSubtotal,
       discount: currentDiscount,
       grandTotal: currentSubtotal - currentSubtotal * currentDiscount / 100
-    });
+    };
     const c = DATA.company || {};
     const cname = c.name || "Vaibhav Enterprises";
     const dateText = formatEstimateDate(rec.date);
@@ -4066,9 +4037,6 @@ async function exportEstimatePDF(options = {}) {
       <div class="sign">${esc(T["Thank You For"])}<br><br><b>${esc(company[0] || cname)}</b></div>
       <div class="footer">${esc(T["Thank you for connecting with"])} ${esc(company[0] || cname)}${company[2] ? ' | ' + esc(company[2]) : ''}</div>
       <script>window.onload=async()=>{try{if(document.fonts&&document.fonts.ready)await document.fonts.ready;}catch(e){}setTimeout(()=>window.print(),1200)};<\/script></body></html>`;
-    if (options.share) {
-      return await createOriginalStylePdfBlob(html);
-    }
     const win = window.open("", "_blank");
     if (!win) throw new Error("Popup blocked. Please allow popups for this site.");
     win.document.open(); win.document.write(html); win.document.close();
@@ -4136,20 +4104,9 @@ function onEstimateSelect() {
 
 
 
-function onInvoiceForCompletionSelect(){
-  const invoiceNo = document.getElementById("est-transfer-invoice-select")?.value || "";
-  if(!invoiceNo) return;
-  const inv = (DATA.invoices || []).find(x => x.id === invoiceNo);
-  if(!inv){ alert("Selected Invoice not found"); return; }
-  document.getElementById("c_clientName").value = inv.client || "";
-  document.getElementById("c_clientMobile").value = inv.contact || "";
-  document.getElementById("c_subject").value = inv.work || "";
-  document.getElementById("c_totalAmount").value = inv.grandTotal || "";
-  openCompletionModal();
-}
 function openCompletionModal(){
-  if(!(document.getElementById("est-transfer-invoice-select")?.value)){
-    alert("Estimate panel madhil Estimate To Invoice Transfer dropdown madhun Invoice select kara.");
+  if(!estimateSelect.value){
+    alert("Estimate select kara");
     return;
   }
   completionModal.style.display="block";
@@ -4159,11 +4116,9 @@ function closeCompletionModal(){
 }
 
 
-async function saveCompletion(){
-  const selectedInvoiceNo = document.getElementById("est-transfer-invoice-select")?.value || "";
-  if(!selectedInvoiceNo){alert("Invoice select kara.");return;}
+function saveCompletion(){
   const data = {
-    invoiceNo: selectedInvoiceNo,
+    estimateNo: estimateSelect.value,
     clientName: c_clientName.value,
     clientAddress: c_clientAddress.value,
     clientMobile: c_clientMobile.value,
@@ -4176,16 +4131,15 @@ async function saveCompletion(){
   };
 
   // Local backup
-  localStorage.setItem("completion_"+data.invoiceNo, JSON.stringify(data));
+  localStorage.setItem("completion_"+data.estimateNo, JSON.stringify(data));
 
   // Firestore
-  await firebase.firestore()
+  firebase.firestore()
     .collection("completions")
-    .doc(data.invoiceNo)
+    .doc(data.estimateNo)
     .set(data);
 
-  alert("Completion Saved. PDF Google Drive मध्ये सेव्ह करण्यासाठी PDF तयार होत आहे.");
-  await generateCompletionPDF();
+  alert("Completion Saved ✅");
 }
 
 
@@ -4196,9 +4150,8 @@ async function saveCompletion(){
 
    // -------- Construction Type Logic --------
 async function generateCompletionPDF() {
-  const selectedInvoiceNo = document.getElementById("est-transfer-invoice-select")?.value || "";
   const d = {
-    invoiceNo: selectedInvoiceNo,
+    estimateNo: estimateSelect.value,
     clientName: document.getElementById("c_clientName").value,
     clientAddress: document.getElementById("c_clientAddress").value,
     clientMobile: document.getElementById("c_clientMobile").value,
@@ -4208,7 +4161,7 @@ async function generateCompletionPDF() {
     endDate: document.getElementById("c_endDate").value,
     totalAmount: document.getElementById("c_totalAmount").value
   };
-  if (!d.invoiceNo) return alert("आधी Invoice निवडा.");
+  if (!d.estimateNo) return alert("आधी Estimate निवडा.");
 
   // -------- Owner Name Logic --------
   const ownerName = d.clientName || "House Owner";
@@ -4411,10 +4364,10 @@ ${
     <table class="sign-table">
       <tr>
         <td style="vertical-align:top;">
-          <b>Owner</b>
+          ${getOwnerSignatureHtml("completion", estimateSelect.value)}
           <br>
-          ${getOwnerSignatureHtml("completion", selectedInvoiceNo)}
-          <br><br>
+          <b>Owner</b>
+        <br><br>
         <b>${ownerName}</b>
         <br><br>
         Date: ${today}
@@ -4437,20 +4390,12 @@ ${
   </html>
   `);
 
-  w.document.close();
   try {
     await translatePdfStaticText(w.document, getEstimateLanguage());
   } catch (translationError) {
     console.error("Completion PDF static translation failed:", translationError);
   }
-  try {
-    const completionPdfBlob = await saveDocumentHtmlToInvoiceDrive(w.document, "Completion Letter", d.clientName, d.invoiceNo);
-    const previewUrl = URL.createObjectURL(completionPdfBlob);
-    w.location.href = previewUrl;
-  } catch (driveError) {
-    alert("Completion PDF Google Drive save failed: " + driveError.message);
-    w.print();
-  }
+  w.print();
 }
 
 
@@ -4506,7 +4451,7 @@ function closeAgreementModal(){
 
 
 
-async function saveAgreement() {
+function saveAgreement() {
 
   if (!estimateSelect.value) {
     alert("Estimate select kara");
@@ -4547,13 +4492,12 @@ async function saveAgreement() {
     JSON.stringify(data)
   );
 
-  await firebase.firestore()
+  firebase.firestore()
     .collection("agreements")
     .doc(data.estimateNo)
     .set(data);
 
-  alert("Agreement Saved. PDF Google Drive मध्ये सेव्ह करण्यासाठी PDF तयार होत आहे.");
-  await printAgreement();
+  alert("Agreement Saved ✅");
 }
 
 
@@ -5029,9 +4973,9 @@ ${
       <tr>
 
         <td>
-        <b>Owner</b>
-        <br>
           ${getOwnerSignatureHtml("agreement", estimateSelect.value)}
+          <br>
+        <b>Owner</b>
         <br><br>
         <b>${ownerName}</b>
         <br><br>
@@ -5074,14 +5018,8 @@ ${
   } catch (translationError) {
     console.error("Agreement PDF static translation failed:", translationError);
   }
-  try {
-    const agreementPdfBlob = await saveDocumentHtmlToInvoiceDrive(w.document, "Agreement", d.clientName, d.estimateNo);
-    const previewUrl = URL.createObjectURL(agreementPdfBlob);
-    w.location.href = previewUrl;
-  } catch (driveError) {
-    alert("Agreement PDF Google Drive save failed: " + driveError.message);
-    w.print();
-  }
+
+  w.print();
 
 }
 
@@ -5412,96 +5350,6 @@ function saveInvoice() {
   clearInvoiceForm();
 }
 
-/* ---------- Transfer Loaded Estimate Data into Selected Invoice ---------- */
-function populateEstimateInvoiceDropdown() {
-    const select = document.getElementById('est-transfer-invoice-select');
-    if (!select) return;
-
-    const selectedValue = select.value;
-    select.innerHTML = '<option value="">-- Select Invoice No --</option>';
-
-    (DATA.invoices || [])
-      .slice()
-      .sort((a, b) => String(b.id || '').localeCompare(String(a.id || '')))
-      .forEach(invoice => {
-        if (!invoice || !invoice.id) return;
-        const option = document.createElement('option');
-        option.value = invoice.id;
-        option.textContent = invoice.id + ' | ' + (invoice.client || 'N/A') + ' | ₹' + (invoice.grandTotal || '0');
-        select.appendChild(option);
-      });
-
-    if (selectedValue && (DATA.invoices || []).some(invoice => invoice.id === selectedValue)) {
-      select.value = selectedValue;
-    }
-}
-
-function transferEstimateDataToInvoice() {
-    const select = document.getElementById('est-transfer-invoice-select');
-    const invoiceNo = select ? select.value : '';
-    if (!invoiceNo) {
-        alert('Please select an Invoice No.');
-        return;
-    }
-
-    const invoiceIndex = (DATA.invoices || []).findIndex(item => item.id === invoiceNo);
-    if (invoiceIndex === -1) {
-        alert('Selected Invoice not found: ' + invoiceNo);
-        populateEstimateInvoiceDropdown();
-        return;
-    }
-
-    const items = [];
-    el('est-items').querySelectorAll('.item-row').forEach(div => {
-        const name = div.querySelector('.item-name').value;
-        if (!name) return;
-        const quantity = Number(div.querySelector('.item-qty').value) || 0;
-        const rate = Number(div.querySelector('.item-rate').value) || 0;
-        items.push({
-            name: name,
-            unit: div.querySelector('.item-unit').value || '',
-            quantity: quantity,
-            rate: rate,
-            description: div.querySelector('.item-desc').value || '',
-            total: quantity * rate
-        });
-    });
-
-    if (!items.length) {
-        alert('Please load or enter an Estimate with at least one item first.');
-        return;
-    }
-
-    const currentInvoice = DATA.invoices[invoiceIndex];
-    if (!confirm('Estimate मधील सध्याचा Data ' + invoiceNo + ' मध्ये टाकायचा आहे का?\nया Invoice मधील जुने Customer आणि Item Details बदलतील.')) {
-        return;
-    }
-
-    const subtotal = items.reduce((sum, item) => sum + item.total, 0);
-    const discount = Number(el('est-discount').value) || 0;
-    const grandTotal = subtotal - (subtotal * discount / 100);
-
-    DATA.invoices[invoiceIndex] = {
-        ...currentInvoice,
-        client: el('est-client').value || '',
-        contact: el('est-contact').value || '',
-        date: el('est-date').value || new Date().toISOString().slice(0, 10),
-        work: el('est-work').value || '',
-        items: items,
-        subtotal: subtotal.toFixed(2),
-        discount: discount,
-        grandTotal: grandTotal.toFixed(2)
-    };
-
-    saveData();
-    renderInvoicesList();
-    populateEstimateInvoiceDropdown();
-    if (typeof populateInvoiceSelects === 'function') populateInvoiceSelects();
-    if (typeof updateHomeSummary === 'function') updateHomeSummary();
-
-    alert('Loaded Estimate data successfully updated in Invoice ' + invoiceNo + '.');
-}
-
 function renderInvoicesList() {
     const box = el('saved-inv-list');
     if (!box) return;
@@ -5574,117 +5422,67 @@ function deleteInvoice(invNo) {
 }
 
 
-async function shareInvoice(invNo) { 
-  try {
-      const r = DATA.invoices.find(e => e.id === invNo); 
-      if (!r) { alert("Record not found for sharing"); return; }
-  
-      // Get payments linked to this invoice
-      const payments = (DATA.payments || []).filter(p => p.invoiceNo === invNo);
-      const totalReceived = payments.reduce((sum, p) => sum + (parseFloat(p.received) || 0), 0);
-      const balance = (parseFloat(r.grandTotal) || 0) - totalReceived;
-  
-      const lines = [];
-      lines.push('🧾 *Invoice Details*');
-      lines.push('');
-      const c = getCompanyInfo();
-      const cname = (DATA.company && DATA.company.name) ? DATA.company.name : "Vaibhav Enterprises";
-      const website = (DATA.company && DATA.company.website) ? DATA.company.website.trim() : "";
-  
-      lines.push(`*${c.name || cname}*`);
-      lines.push('');
-      lines.push('Dear Sir/Madam,');
-      lines.push('*Invoice No.:* ' + r.id);
-      lines.push('*Customer Name:* ' + r.client);
-      lines.push('*Contact No.:* ' + r.contact);
-      lines.push('*Date:* ' + formatDateToInput(r.date));
-      lines.push('');
-  
-      lines.push('*Item Details:*');
-      (r.items || []).forEach(it => {
-          lines.push(`• ${it.name}`);
-          if (it.desc) lines.push(`Description: ${it.desc}`);
-          lines.push('Qty | Unit | Rate | Amount');
-          lines.push(`${it.quantity} | ${it.unit || ''} | ₹${parseFloat(it.rate).toFixed(2)} | ₹${parseFloat(it.total).toFixed(2)}`);
-      });
-  
-      lines.push('');
-      lines.push('*Subtotal:* ₹' + parseFloat(r.grandTotal).toFixed(2));
-      lines.push('*Advance:* ₹' + totalReceived.toFixed(2));
-      lines.push('*Final Amount:* ₹' + balance.toFixed(2));
-      lines.push('In words: ' + numberToWords(balance) + ' only');
-      lines.push('');
-  
-      if (payments.length > 0) {
-          lines.push('*Receive Advance Details:👇*');
-          lines.push('No  |    Date        |  Amount   | Type');
-          payments.forEach((p, i) => {
-              lines.push(`${i + 1}   | ${formatDateToInput(p.date)} | ₹${parseFloat(p.received).toFixed(2)} | ${p.note || 'Cash'}`);
-          });
-          lines.push('');
-      }
-  
-      lines.push('Regarding,');
-      lines.push('');
-      lines.push(`${c.name || cname}`);
-      // ✅ Show website line only if it exists and not empty
-      if (website) {
-          lines.push(`For more information regarding the work, please visit the website.: ${website}`);
-      }
-  
-      lines.push(`Thank you for connecting with ${cname}`);
-      lines.push('');
-  
-      const message = lines.join('\n');
-      const invoicePdfBlob = await exportInvoicePDF({ share: true, record: r });
-      if (!invoicePdfBlob) {
-        alert("Invoice PDF तयार करता आली नाही. कृपया पुन्हा प्रयत्न करा.");
-        return;
-      }
-      // Keep the existing Drive file updated by its fixed name; do not create a second copy.
-      try {
-        await uploadInvoicePdfBlob(invoicePdfBlob, "Invoice.pdf", r.client, r.id);
-      } catch (driveError) {
-        console.error("Invoice Drive upload failed during WhatsApp share:", driveError);
-        alert("Invoice WhatsApp साठी तयार आहे; पण Drive Upload अयशस्वी: " + driveError.message);
-      }
-      const completionPdfBlob = await getSavedInvoiceDocumentPdf("Completion Letter", invNo, r.client || "");
-      if (!completionPdfBlob) {
-        alert("या Invoice साठी Completion Letter PDF अजून तयार/Save केलेली नाही. आधी Completion Letter तयार करून Save करा.");
-        return;
-      }
-      const invoicePdfFile = new File([invoicePdfBlob], `${invNo}_Invoice.pdf`, { type: "application/pdf" });
-      const completionPdfFile = new File([completionPdfBlob], `${invNo}_Completion_Letter.pdf`, { type: "application/pdf" });
-      const attachmentFiles = [invoicePdfFile, completionPdfFile];
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: attachmentFiles })) {
-        // Android/WhatsApp may omit text when sharing multiple files; keep the full old message on clipboard as fallback.
-        try { if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(message); } catch (_) {}
-        await navigator.share({ files: attachmentFiles, title: 'Vaibhav Enterprises - Invoice', text: message });
-        // Some Android WhatsApp versions omit captions when multiple PDFs are shared.
-        // The complete invoice message is copied so it can be pasted if WhatsApp omits it.
-        if (/Android/i.test(navigator.userAgent)) {
-          alert("Invoice आणि Completion PDF Share झाल्या आहेत. WhatsApp मध्ये तपशीलाचा मेसेज दिसत नसेल तर तो Clipboard मधून Paste करा.");
-        }
-      } else {
-        [
-          { blob: invoicePdfBlob, name: `${invNo}_Invoice.pdf` },
-          { blob: completionPdfBlob, name: `${invNo}_Completion_Letter.pdf` }
-        ].forEach(fileData => {
-          const downloadUrl = URL.createObjectURL(fileData.blob);
-          const link = document.createElement("a");
-          link.href = downloadUrl;
-          link.download = fileData.name;
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+function shareInvoice(invNo) { 
+    const r = DATA.invoices.find(e => e.id === invNo); 
+    if (!r) { alert("Record not found for sharing"); return; }
+
+    // Get payments linked to this invoice
+    const payments = (DATA.payments || []).filter(p => p.invoiceNo === invNo);
+    const totalReceived = payments.reduce((sum, p) => sum + (parseFloat(p.received) || 0), 0);
+    const balance = (parseFloat(r.grandTotal) || 0) - totalReceived;
+
+    const lines = [];
+    lines.push('🧾 *Invoice Details*');
+    lines.push('');
+    const c = getCompanyInfo();
+    const cname = (DATA.company && DATA.company.name) ? DATA.company.name : "Vaibhav Enterprises";
+    const website = (DATA.company && DATA.company.website) ? DATA.company.website.trim() : "";
+
+    lines.push(`*${c.name || cname}*`);
+    lines.push('');
+    lines.push('Dear Sir/Madam,');
+    lines.push('*Invoice No.:* ' + r.id);
+    lines.push('*Customer Name:* ' + r.client);
+    lines.push('*Contact No.:* ' + r.contact);
+    lines.push('*Date:* ' + formatDateToInput(r.date));
+    lines.push('');
+
+    lines.push('*Item Details:*');
+    (r.items || []).forEach(it => {
+        lines.push(`• ${it.name}`);
+        if (it.desc) lines.push(`Description: ${it.desc}`);
+        lines.push('Qty | Unit | Rate | Amount');
+        lines.push(`${it.quantity} | ${it.unit || ''} | ₹${parseFloat(it.rate).toFixed(2)} | ₹${parseFloat(it.total).toFixed(2)}`);
+    });
+
+    lines.push('');
+    lines.push('*Subtotal:* ₹' + parseFloat(r.grandTotal).toFixed(2));
+    lines.push('*Advance:* ₹' + totalReceived.toFixed(2));
+    lines.push('*Final Amount:* ₹' + balance.toFixed(2));
+    lines.push('In words: ' + numberToWords(balance) + ' only');
+    lines.push('');
+
+    if (payments.length > 0) {
+        lines.push('*Receive Advance Details:👇*');
+        lines.push('No  |    Date        |  Amount   | Type');
+        payments.forEach((p, i) => {
+            lines.push(`${i + 1}   | ${formatDateToInput(p.date)} | ₹${parseFloat(p.received).toFixed(2)} | ${p.note || 'Cash'}`);
         });
-        window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank');
-        alert("या डिव्हाइसवर WhatsApp PDF attachment थेट उपलब्ध नाही. Invoice आणि Completion Letter PDF डाउनलोड झाल्या आहेत; WhatsApp मध्ये दोन्ही manually attach करा.");
-      }
-  } catch (err) {
-    if (err && err.name === "AbortError") return;
-    console.error("Share Invoice failed:", err);
-    alert("Share Invoice failed: " + (err?.message || err));
-  }
+        lines.push('');
+    }
+
+    lines.push('Regarding,');
+    lines.push('');
+    lines.push(`${c.name || cname}`);
+    // ✅ Show website line only if it exists and not empty
+    if (website) {
+        lines.push(`For more information regarding the work, please visit the website.: ${website}`);
+    }
+
+    lines.push(`Thank you for connecting with ${cname}`);
+    lines.push('');
+
+    window.open('https://wa.me/?text=' + encodeURIComponent(lines.join('\n')), '_blank');
 }
 
 
@@ -5694,7 +5492,7 @@ async function shareInvoice(invNo) {
 
 /* ---------- ----------------------------PDF Export (Invoice)------------------------------------- ---------- */
 /* ---------- PDF Export (Invoice) ---------- */
-async function exportInvoicePDF(options = {}) {
+function exportInvoicePDF() {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
   let y = 15;
@@ -5740,8 +5538,8 @@ async function exportInvoicePDF(options = {}) {
   y += 10;
 
   // ---------- RECORD DATA ----------
-  const id = options.record?.id || el('inv-no').value;
-  const rec = options.record || DATA.invoices.find(x => x.id === id) || {
+  const id = el('inv-no').value;
+  const rec = DATA.invoices.find(x => x.id === id) || {
     id, client: el('inv-client').value, contact: el('inv-contact').value,
     date: el('inv-date').value, work: el('inv-work').value,
     items: [], subtotal: 0, grandTotal: 0
@@ -5861,16 +5659,7 @@ async function exportInvoicePDF(options = {}) {
 
   doc.text(footerText, 105, 290, { align: "center" });
 
-  const invoicePdfBlob = doc.output("blob");
-  if (options.share) return invoicePdfBlob;
-  try {
-    await uploadInvoicePdfBlob(invoicePdfBlob, "Invoice.pdf", rec.client, rec.id);
-    console.log("Invoice PDF uploaded to Google Drive successfully.");
-  } catch (driveError) {
-    alert("Invoice PDF तयार झाला; पण Google Drive Upload अयशस्वी: " + driveError.message);
-  }
   doc.save(`${rec.id}_invoice.pdf`);
-  return invoicePdfBlob;
 }
 
 // /* ---------- Money Formatter (Tumi dilela) ---------- */
@@ -12785,291 +12574,16 @@ function getCompanySignatureHtml(){
 }
 </script>
 
-<script>
-// Separate Invoice Drive backend. Uses only the dedicated Invoice Apps Script.
-// Do NOT reuse the Survey URL or Survey token here.
-const VE_INVOICE_DRIVE_URL = "https://script.google.com/macros/s/AKfycbwBxYNF51M801xuguhukce2w_Jrzt0YYX206KB3H9wsMkzRJHSruQtwCGvZ05fwg1H3bQ/exec";
-// Add the Invoice token privately before publishing the updated HTML.
-const VE_INVOICE_DRIVE_TOKEN = "b3414114-a2b9-4ebe-af73-addf39d6413b-b11306f9-b067-47e9-b06d-896c7d9201e0";
-
-const VE_INVOICE_UPLOAD_JOBS = new Map();
-const VE_SAVED_DOCUMENT_PDFS = new Map();
-
-// Store the exact original PDF generated from Agreement / Completion HTML.
-function veOpenPdfStore() {
-  return new Promise((resolve, reject) => {
-    if (!window.indexedDB) return reject(new Error("या Browser मध्ये PDF storage उपलब्ध नाही."));
-    const request = indexedDB.open("VE_Invoice_Document_PDFs", 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains("pdfs")) request.result.createObjectStore("pdfs");
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("PDF storage उघडता आले नाही."));
-  });
-}
-
-async function veStoreSavedDocumentPdf(docType, recordNo, blob) {
-  if (!blob || blob.type !== "application/pdf") throw new Error("मूळ PDF तयार झाली नाही.");
-  const key = `${docType}::${String(recordNo || "")}`;
-  VE_SAVED_DOCUMENT_PDFS.set(key, blob);
-  const db = await veOpenPdfStore();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction("pdfs", "readwrite");
-    tx.objectStore("pdfs").put(blob, key);
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error || new Error("PDF जतन करता आली नाही."));
-    tx.onabort = () => reject(tx.error || new Error("PDF जतन करणे रद्द झाले."));
-  });
-  db.close();
-  return blob;
-}
-
-async function getSavedInvoiceDocumentPdf(docType, recordNo, clientName = "") {
-  const key = `${docType}::${String(recordNo || "")}`;
-  if (VE_SAVED_DOCUMENT_PDFS.has(key)) return VE_SAVED_DOCUMENT_PDFS.get(key);
-
-  // First check this device's IndexedDB.
-  try {
-    const db = await veOpenPdfStore();
-    const localBlob = await new Promise((resolve, reject) => {
-      const tx = db.transaction("pdfs", "readonly");
-      const request = tx.objectStore("pdfs").get(key);
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error || new Error("Saved PDF मिळाली नाही."));
-    });
-    db.close();
-    if (localBlob) {
-      VE_SAVED_DOCUMENT_PDFS.set(key, localBlob);
-      return localBlob;
-    }
-  } catch (localError) {
-    console.warn("Local PDF lookup failed; trying Invoice Drive:", localError);
-  }
-
-  // If this PDF was generated on another device, retrieve the same saved file from Drive.
-  const resolvedClient = clientName || getInvoiceDriveClientName(docType, recordNo);
-  if (!resolvedClient) return null;
-  const driveBlob = await downloadInvoicePdfFromDrive(docType, recordNo, resolvedClient);
-  if (driveBlob) await veStoreSavedDocumentPdf(docType, recordNo, driveBlob);
-  return driveBlob;
-}
-
-function getInvoiceDriveClientName(docType, recordNo) {
-  const id = String(recordNo || "");
-  if (docType === "Agreement") {
-    const rec = (DATA.estimates || []).find(item => String(item.id) === id);
-    return rec?.client || "";
-  }
-  const rec = (DATA.invoices || []).find(item => String(item.id) === id);
-  return rec?.client || "";
-}
-
-function downloadInvoicePdfFromDrive(docType, recordNo, clientName) {
-  const fileNames = {
-    "Agreement": "Agreement.pdf",
-    "Invoice": "Invoice.pdf",
-    "Completion Letter": "Completion Letter.pdf"
-  };
-  const fileName = fileNames[docType];
-  if (!fileName) return Promise.reject(new Error("Invalid Invoice PDF type."));
-  if (!VE_INVOICE_DRIVE_URL.endsWith("/exec") || VE_INVOICE_DRIVE_TOKEN.startsWith("PASTE_")) {
-    return Promise.reject(new Error("Invoice Drive URL किंवा Invoice Token सेट केलेला नाही."));
-  }
-
-  return new Promise((resolve, reject) => {
-    const callbackName = "veInvoiceDriveDownload_" + Date.now() + "_" + Math.floor(Math.random() * 1000000);
-    const script = document.createElement("script");
-    let finished = false;
-    const cleanup = () => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      script.remove();
-      try { delete window[callbackName]; } catch (_) { window[callbackName] = undefined; }
-    };
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error("Google Drive मधून PDF मिळवण्यासाठी वेळ संपला. Internet तपासा."));
-    }, 45000);
-
-    window[callbackName] = result => {
-      cleanup();
-      if (!result || !result.success || !result.fileBase64) {
-        reject(new Error(result?.message || "Google Drive मध्ये या क्रमांकाची PDF सापडली नाही."));
-        return;
-      }
-      try {
-        const binary = atob(result.fileBase64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        resolve(new Blob([bytes], { type: "application/pdf" }));
-      } catch (error) {
-        reject(new Error("Google Drive PDF वाचता आली नाही: " + error.message));
-      }
-    };
-
-    const params = new URLSearchParams({
-      action: "download",
-      token: VE_INVOICE_DRIVE_TOKEN,
-      clientName: clientName,
-      invoiceNo: String(recordNo || ""),
-      fileName,
-      callback: callbackName
-    });
-    script.onerror = () => {
-      cleanup();
-      reject(new Error("Google Drive Download API उघडता आले नाही. Apps Script पुन्हा Deploy करा."));
-    };
-    script.src = VE_INVOICE_DRIVE_URL + "?" + params.toString();
-    document.head.appendChild(script);
-  });
-}
-
-function invoiceBlobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const value = String(reader.result || "");
-      resolve(value.substring(value.indexOf(",") + 1));
-    };
-    reader.onerror = () => reject(new Error("PDF data could not be prepared."));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function uploadInvoicePdfBlob(blob, fileName, clientName, invoiceNo) {
-  if (!VE_INVOICE_DRIVE_URL.endsWith("/exec") || VE_INVOICE_DRIVE_TOKEN.startsWith("PASTE_")) {
-    throw new Error("Invoice Drive URL किंवा Invoice Token सेट केलेला नाही.");
-  }
-  const jobKey = [String(invoiceNo || ""), fileName].join("::");
-  if (VE_INVOICE_UPLOAD_JOBS.has(jobKey)) return VE_INVOICE_UPLOAD_JOBS.get(jobKey);
-  const job = (async () => {
-    const fileBase64 = await invoiceBlobToBase64(blob);
-    const payload = {
-      token: VE_INVOICE_DRIVE_TOKEN,
-      clientName: clientName || "Client",
-      invoiceNo: String(invoiceNo || ""),
-      fileName,
-      mimeType: "application/pdf",
-      fileBase64
-    };
-    await fetch(VE_INVOICE_DRIVE_URL, {
-      method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload)
-    });
-    return { success: true, verification: "The backend replaces the same named PDF instead of creating another copy." };
-  })();
-  VE_INVOICE_UPLOAD_JOBS.set(jobKey, job);
-  try { return await job; }
-  catch (error) { VE_INVOICE_UPLOAD_JOBS.delete(jobKey); throw error; }
-}
-
-async function createOriginalStylePdfBlob(documentOrHtml) {
-  if (!window.html2pdf) throw new Error("PDF generator load झाला नाही. Internet connection तपासा.");
-  const sourceDoc = (typeof documentOrHtml === "string")
-    ? new DOMParser().parseFromString(documentOrHtml, "text/html")
-    : documentOrHtml;
-  if (!sourceDoc || !sourceDoc.body) throw new Error("PDF document content मिळाले नाही.");
-
-  // Preserve the popup's actual formatting, but remove screen/app backgrounds and
-  // the extra body margin that previously narrowed the page a second time.
-  const clone = sourceDoc.cloneNode(true);
-  const sourceElements = [sourceDoc.documentElement, sourceDoc.body, ...sourceDoc.body.querySelectorAll("*")];
-  const cloneElements = [clone.documentElement, clone.body, ...clone.body.querySelectorAll("*")];
-  sourceElements.forEach((sourceElement, index) => {
-    const target = cloneElements[index];
-    if (!sourceElement || !target) return;
-    const computed = sourceDoc.defaultView
-      ? sourceDoc.defaultView.getComputedStyle(sourceElement)
-      : window.getComputedStyle(sourceElement);
-    for (let i = 0; i < computed.length; i++) {
-      const property = computed[i];
-      try { target.style.setProperty(property, computed.getPropertyValue(property), computed.getPropertyPriority(property)); } catch (_) {}
-    }
-  });
-
-  clone.querySelectorAll("script").forEach(script => script.remove());
-  clone.documentElement.style.cssText += ";background:#fff!important;margin:0!important;padding:0!important;";
-  clone.body.style.cssText += ";background:#fff!important;background-image:none!important;color:#000!important;margin:0!important;padding:0!important;width:100%!important;min-height:0!important;box-sizing:border-box!important;overflow:visible!important;";
-
-  const host = document.createElement("div");
-  host.style.cssText = "position:fixed;left:-12000px;top:0;width:194mm;max-width:none;background:#fff;color:#000;z-index:2147483000;overflow:visible;";
-  const content = document.createElement("div");
-  content.style.cssText = "display:block;background:#fff!important;color:#000!important;width:194mm;max-width:194mm;min-height:0;box-sizing:border-box;overflow:visible;padding:0;margin:0;font-family:Arial,sans-serif;";
-  content.innerHTML = clone.body.innerHTML;
-
-  // Prevent long underscore rules, addresses and item descriptions from extending
-  // beyond the A4 printable width. Replace visual grey bands with clean white paper.
-  const printStyle = document.createElement("style");
-  printStyle.textContent = `
-    *, *::before, *::after { box-sizing:border-box !important; }
-    html, body { width:100% !important; max-width:100% !important; margin:0 !important; padding:0 !important; background:#fff !important; }
-    body, p, div, span, td, th, li { overflow-wrap:anywhere; }
-    table { max-width:100% !important; }
-    img { max-width:100% !important; }
-    .line { max-width:100% !important; overflow-wrap:anywhere !important; word-break:break-all !important; }
-    .sign-table, .sign-table tr, .sign-table td { page-break-inside:avoid; }
-    .check-item { page-break-inside:avoid; }
-    @media print { body { background:#fff !important; } }
-  `;
-  content.prepend(printStyle);
-  host.appendChild(content);
-  document.body.appendChild(host);
-
-  try {
-    const pdf = await window.html2pdf().set({
-      margin: [8, 8, 8, 8],
-      filename: "document.pdf",
-      image: { type: "jpeg", quality: 0.98 },
-      html2canvas: {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-        windowWidth: 794,
-        scrollX: 0,
-        scrollY: 0
-      },
-      jsPDF: { unit: "mm", format: "a4", orientation: "portrait", compress: true },
-      pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".check-item"] }
-    }).from(content).outputPdf("blob");
-    if (!pdf || pdf.type !== "application/pdf" || pdf.size < 1000) {
-      throw new Error("PDF अपूर्ण तयार झाली. कृपया पुन्हा प्रयत्न करा.");
-    }
-    return pdf;
-  } finally {
-    host.remove();
-  }
-}
-
-async function saveDocumentHtmlToInvoiceDrive(documentOrHtml, docType, clientName, recordNo) {
-  const fileNames = {
-    "Agreement": "Agreement.pdf",
-    "Invoice": "Invoice.pdf",
-    "Completion Letter": "Completion Letter.pdf"
-  };
-  const fileName = fileNames[docType];
-  if (!fileName) throw new Error("Invalid Invoice PDF type.");
-  const blob = await createOriginalStylePdfBlob(documentOrHtml);
-  await veStoreSavedDocumentPdf(docType, recordNo, blob);
-  await uploadInvoicePdfBlob(blob, fileName, clientName, recordNo);
-  return blob;
-}
-
-</script>
-
 <!-- Separate Owner Signature -->
 <div id="ownerSignatureModal" class="modal" style="display:none; z-index:100001;">
   <div class="modal-content" style="width:min(94vw,560px);max-width:560px;background:#f7f7f7;color:#111;margin:5vh auto;box-sizing:border-box;">
     <span class="close" onclick="closeOwnerSignature()" style="font-size:28px;">×</span>
-    <h3 style="color:#111;margin:0 0 8px;">Client Signature</h3>
+    <h3 style="color:#111;margin:0 0 8px;">Owner Signature</h3>
     <p style="color:#333;font-size:13px;margin:0 0 10px;">मोबाईलवर बोटाने किंवा S Pen ने सही करा.</p>
     <canvas id="ownerSignatureCanvas" style="display:block;width:100%;height:190px;background:#fff;border:1px solid #777;border-radius:8px;touch-action:none;"></canvas>
     <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px;">
       <button type="button" onclick="clearOwnerSignature()">Clear</button>
-      <button type="button" onclick="saveOwnerSignature()">Save Client Signature</button>
+      <button type="button" onclick="saveOwnerSignature()">Save Owner Signature</button>
     </div>
     <p id="ownerSignatureStatus" style="color:#166534;font-size:12px;text-align:center;margin:8px 0 0;"></p>
   </div>
@@ -13095,30 +12609,21 @@ async function saveDocumentHtmlToInvoiceDrive(documentOrHtml, docType, clientNam
     window.addEventListener("resize",()=>{if(document.getElementById("ownerSignatureModal").style.display!=="none")resize();});
   }
   window.openOwnerSignature=function(type){
-    const recordId = type === "completion" ? (document.getElementById("est-transfer-invoice-select")?.value || "") : (estimateSelect?.value || "");
-    if(!recordId){alert(type === "completion" ? "Invoice select kara" : "Estimate select kara");return;}
+    if(!estimateSelect.value){alert("Estimate select kara");return;}
     currentType=type;document.getElementById("ownerSignatureModal").style.display="block";setup();
     const c=document.getElementById("ownerSignatureCanvas"),cctx=c.getContext("2d");
     cctx.clearRect(0,0,c.width,c.height);hasNewStroke=false;
-    const saved=localStorage.getItem(key(currentType,recordId));
+    const saved=localStorage.getItem(key(currentType,estimateSelect.value));
     if(saved){const img=new Image();img.onload=()=>{const r=c.getBoundingClientRect();cctx.drawImage(img,0,0,r.width,190);};img.src=saved;}
-    document.getElementById("ownerSignatureStatus").textContent=saved?"Saved client signature loaded.":"Please draw client signature.";
+    document.getElementById("ownerSignatureStatus").textContent=saved?"Saved owner signature loaded.":"Please draw owner signature.";
   };
   window.closeOwnerSignature=function(){document.getElementById("ownerSignatureModal").style.display="none";};
-  window.clearOwnerSignature=function(){
-    setup();const c=document.getElementById("ownerSignatureCanvas");
-    c.getContext("2d").clearRect(0,0,c.width,c.height);hasNewStroke=false;
-    const recordId=currentType === "completion" ? (document.getElementById("est-transfer-invoice-select")?.value || "") : (estimateSelect?.value || "");
-    if(recordId) localStorage.removeItem(key(currentType,recordId));
-    document.getElementById("ownerSignatureStatus").textContent="Signature cleared. Draw a new signature and press Save Client Signature.";
-  };
+  window.clearOwnerSignature=function(){setup();const c=document.getElementById("ownerSignatureCanvas");c.getContext("2d").clearRect(0,0,c.width,c.height);hasNewStroke=false;document.getElementById("ownerSignatureStatus").textContent="Canvas cleared.";};
   window.saveOwnerSignature=function(){
     const c=document.getElementById("ownerSignatureCanvas");
     if(!c||!hasNewStroke){alert("कृपया आधी सही करा.");return;}
-    const recordId=currentType === "completion" ? (document.getElementById("est-transfer-invoice-select")?.value || "") : (estimateSelect?.value || "");
-    if(!recordId){alert("Select the related record first.");return;}
-    localStorage.setItem(key(currentType,recordId),c.toDataURL("image/png"));hasNewStroke=false;
-    document.getElementById("ownerSignatureStatus").textContent="Client signature saved successfully.";
+    localStorage.setItem(key(currentType,estimateSelect.value),c.toDataURL("image/png"));hasNewStroke=false;
+    document.getElementById("ownerSignatureStatus").textContent="Owner signature saved successfully.";
   };
   window.getOwnerSignatureHtml=function(type,id){
     const sig=localStorage.getItem(key(type,id));
