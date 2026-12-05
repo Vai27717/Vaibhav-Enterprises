@@ -1273,6 +1273,10 @@ table td{border-color:#2b4058!important}
 </select>
 
 <button onclick="openAgreementModal()">Agreement</button>
+   <select id="estimate-invoice-select" class="p-2 border rounded" style="color:#111;max-width:220px">
+     <option value="">-- Select Invoice No --</option>
+   </select>
+   <button type="button" class="smallbtn" onclick="transferEstimateToInvoice()">Transfer Estimate to Invoice</button>
    <button type="button" onclick="importSurveyToEstimate()">Survey Import</button>
   </div>
 
@@ -1952,6 +1956,10 @@ table td{border-color:#2b4058!important}
     <span class="close" onclick="closeCompletionModal()">×</span>
 
     <h3>Work Completion</h3>
+    <label class="block">Select Invoice No</label>
+    <select id="completion-invoice-select" class="w-full" onchange="onCompletionInvoiceSelect()">
+      <option value="">-- Select Invoice No --</option>
+    </select>
     <div class="ve-translation-tools">
       <label>Output Language / भाषा</label>
       <select id="completion-language" onchange="setOutputLanguage(this.value)">
@@ -2644,6 +2652,7 @@ function renderAll() {
   renderDailyReports();
   
   populateInvoiceSelects(); // Important for all connected modules
+  populateEstimateInvoiceDropdowns();
   updateHomeSummary();
   renderCategorySelect();
   renderInvoiceProfits();
@@ -4082,6 +4091,72 @@ function loadEstimateDropdownFromDATA() {
 
 
 
+function populateEstimateInvoiceDropdowns() {
+  const invoices = (DATA.invoices || []).slice().sort((a,b) => b.id.localeCompare(a.id));
+  ["estimate-invoice-select", "completion-invoice-select"].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = '<option value="">-- Select Invoice No --</option>';
+    invoices.forEach(inv => {
+      const opt = document.createElement("option");
+      opt.value = inv.id;
+      opt.textContent = `${inv.id} | ${inv.client || "N/A"}`;
+      sel.appendChild(opt);
+    });
+    if (invoices.some(inv => inv.id === current)) sel.value = current;
+  });
+}
+
+function transferEstimateToInvoice() {
+  const estimateNo = document.getElementById("estimateSelect")?.value || document.getElementById("est-no")?.value || "";
+  const invoiceNo = document.getElementById("estimate-invoice-select")?.value || "";
+  if (!estimateNo) return alert("कृपया आधी Estimate निवडा किंवा Load करा.");
+  if (!invoiceNo) return alert("कृपया Invoice No निवडा.");
+  const estimate = (DATA.estimates || []).find(x => x.id === estimateNo);
+  const index = (DATA.invoices || []).findIndex(x => x.id === invoiceNo);
+  if (!estimate) return alert("Estimate सापडला नाही.");
+  if (index < 0) return alert("Invoice सापडला नाही.");
+  const oldInvoice = DATA.invoices[index];
+  const items = (estimate.items || []).map(it => ({
+    name: it.name || "", unit: it.unit || "", quantity: Number(it.quantity) || 0,
+    rate: Number(it.rate) || 0, description: it.description || it.desc || "",
+    total: (Number(it.quantity) || 0) * (Number(it.rate) || 0)
+  }));
+  const subtotal = items.reduce((sum, it) => sum + it.total, 0);
+  DATA.invoices[index] = {
+    ...oldInvoice,
+    id: oldInvoice.id,
+    client: estimate.client || "",
+    contact: estimate.contact || "",
+    date: estimate.date || oldInvoice.date || "",
+    work: estimate.work || "",
+    items,
+    subtotal: subtotal.toFixed(2),
+    grandTotal: (subtotal - subtotal * ((Number(estimate.discount) || 0) / 100)).toFixed(2)
+  };
+  // Invoice No and Advance Payment are deliberately retained from the selected Invoice.
+  saveData();
+  alert(`Estimate ${estimateNo} चा डेटा ${invoiceNo} मध्ये Transfer झाला.`);
+}
+
+function onCompletionInvoiceSelect() {
+  const invoiceNo = document.getElementById("completion-invoice-select")?.value || "";
+  if (!invoiceNo) return;
+  const rec = (DATA.invoices || []).find(x => x.id === invoiceNo);
+  if (!rec) return alert("Invoice सापडला नाही.");
+  document.getElementById("c_clientName").value = rec.client || "";
+  document.getElementById("c_clientMobile").value = rec.contact || "";
+  document.getElementById("c_subject").value = rec.work || "";
+  document.getElementById("c_startDate").value = formatDateToInput(rec.date);
+  document.getElementById("c_totalAmount").value = rec.grandTotal || "";
+  document.getElementById("c_clientAddress").value = "";
+}
+
+function getCompletionInvoiceNo() {
+  return document.getElementById("completion-invoice-select")?.value || "";
+}
+
 function onEstimateSelect() {
   const estId = estimateSelect.value;
   if (!estId) return;
@@ -4105,10 +4180,11 @@ function onEstimateSelect() {
 
 
 function openCompletionModal(){
-  if(!estimateSelect.value){
-    alert("Estimate select kara");
+  if(!getCompletionInvoiceNo()){
+    alert("कृपया Invoice No निवडा.");
     return;
   }
+  onCompletionInvoiceSelect();
   completionModal.style.display="block";
 }
 function closeCompletionModal(){
@@ -4118,7 +4194,7 @@ function closeCompletionModal(){
 
 function saveCompletion(){
   const data = {
-    estimateNo: estimateSelect.value,
+    invoiceNo: getCompletionInvoiceNo(),
     clientName: c_clientName.value,
     clientAddress: c_clientAddress.value,
     clientMobile: c_clientMobile.value,
@@ -4131,12 +4207,13 @@ function saveCompletion(){
   };
 
   // Local backup
-  localStorage.setItem("completion_"+data.estimateNo, JSON.stringify(data));
+  if (!data.invoiceNo) return alert("कृपया Invoice No निवडा.");
+  localStorage.setItem("completion_"+data.invoiceNo, JSON.stringify(data));
 
   // Firestore
   firebase.firestore()
     .collection("completions")
-    .doc(data.estimateNo)
+    .doc(data.invoiceNo)
     .set(data);
 
   alert("Completion Saved ✅");
@@ -4151,7 +4228,7 @@ function saveCompletion(){
    // -------- Construction Type Logic --------
 async function generateCompletionPDF() {
   const d = {
-    estimateNo: estimateSelect.value,
+    estimateNo: getCompletionInvoiceNo(),
     clientName: document.getElementById("c_clientName").value,
     clientAddress: document.getElementById("c_clientAddress").value,
     clientMobile: document.getElementById("c_clientMobile").value,
@@ -4161,7 +4238,7 @@ async function generateCompletionPDF() {
     endDate: document.getElementById("c_endDate").value,
     totalAmount: document.getElementById("c_totalAmount").value
   };
-  if (!d.estimateNo) return alert("आधी Estimate निवडा.");
+  if (!d.estimateNo) return alert("आधी Invoice No निवडा.");
 
   // -------- Owner Name Logic --------
   const ownerName = d.clientName || "House Owner";
@@ -4364,7 +4441,7 @@ ${
     <table class="sign-table">
       <tr>
         <td style="vertical-align:top;">
-          ${getOwnerSignatureHtml("completion", estimateSelect.value)}
+          ${getOwnerSignatureHtml("completion", getCompletionInvoiceNo())}
           <br>
           <b>Owner</b>
         <br><br>
@@ -6282,7 +6359,7 @@ function renderExpensesChart() {
 }
 
 function populateInvoiceSelects() {
-    const invSelects = [el('exp-invoice-select'), el('order-invoice-select'), el('pp-invno'), el('pay-invno')];
+    const invSelects = [el('exp-invoice-select'), el('order-invoice-select'), el('pp-invno'), el('pay-invno'), el('estimate-invoice-select'), el('completion-invoice-select')];
     const invoices = DATA.invoices || [];
     
     invSelects.forEach(select => {
@@ -12608,12 +12685,16 @@ function getCompanySignatureHtml(){
     ["pointerup","pointercancel","lostpointercapture"].forEach(ev=>canvas.addEventListener(ev,()=>drawing=false));
     window.addEventListener("resize",()=>{if(document.getElementById("ownerSignatureModal").style.display!=="none")resize();});
   }
+  function currentSignatureRecordId(type){
+    return type === "completion" ? (document.getElementById("completion-invoice-select")?.value || "") : (estimateSelect?.value || "");
+  }
   window.openOwnerSignature=function(type){
-    if(!estimateSelect.value){alert("Estimate select kara");return;}
+    const recordId=currentSignatureRecordId(type);
+    if(!recordId){alert(type === "completion" ? "कृपया Invoice No निवडा." : "Estimate select kara");return;}
     currentType=type;document.getElementById("ownerSignatureModal").style.display="block";setup();
     const c=document.getElementById("ownerSignatureCanvas"),cctx=c.getContext("2d");
     cctx.clearRect(0,0,c.width,c.height);hasNewStroke=false;
-    const saved=localStorage.getItem(key(currentType,estimateSelect.value));
+    const saved=localStorage.getItem(key(currentType,recordId));
     if(saved){const img=new Image();img.onload=()=>{const r=c.getBoundingClientRect();cctx.drawImage(img,0,0,r.width,190);};img.src=saved;}
     document.getElementById("ownerSignatureStatus").textContent=saved?"Saved owner signature loaded.":"Please draw owner signature.";
   };
@@ -12622,7 +12703,9 @@ function getCompanySignatureHtml(){
   window.saveOwnerSignature=function(){
     const c=document.getElementById("ownerSignatureCanvas");
     if(!c||!hasNewStroke){alert("कृपया आधी सही करा.");return;}
-    localStorage.setItem(key(currentType,estimateSelect.value),c.toDataURL("image/png"));hasNewStroke=false;
+    const recordId=currentSignatureRecordId(currentType);
+    if(!recordId){alert(currentType === "completion" ? "कृपया Invoice No निवडा." : "Estimate select kara");return;}
+    localStorage.setItem(key(currentType,recordId),c.toDataURL("image/png"));hasNewStroke=false;
     document.getElementById("ownerSignatureStatus").textContent="Owner signature saved successfully.";
   };
   window.getOwnerSignatureHtml=function(type,id){
