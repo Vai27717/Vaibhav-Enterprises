@@ -1952,6 +1952,7 @@ table td{border-color:#2b4058!important}
   </div>
 
 
+<style>.ve-witness-pad{display:block;width:100%;height:105px;background:#fff;border:1px dashed #64748b;border-radius:8px;touch-action:none;margin:6px 0 10px}</style>
 <div id="completionModal" class="modal">
   <div class="modal-content">
     <span class="close" onclick="closeCompletionModal()">×</span>
@@ -1985,9 +1986,16 @@ table td{border-color:#2b4058!important}
 
     <input id="c_totalAmount" placeholder="Total Amount">
 
-    <button type="button" onclick="openOwnerSignature('completion')">✍️ Owner Signature</button>
+    <h4 style="margin:14px 0 6px;font-weight:700;">साक्षीदार 1</h4>
+    <input id="c_witness1Name" placeholder="साक्षीदार 1 चे नाव">
+    <canvas id="c_witness1Sign" class="ve-witness-pad" aria-label="Witness 1 Signature"></canvas>
+    <h4 style="margin:14px 0 6px;font-weight:700;">साक्षीदार 2</h4>
+    <input id="c_witness2Name" placeholder="साक्षीदार 2 चे नाव">
+    <canvas id="c_witness2Sign" class="ve-witness-pad" aria-label="Witness 2 Signature"></canvas>
+    <button type="button" onclick="clearCompletionWitnessSigns()">Clear Witness Signatures</button>
     <button onclick="saveCompletion()">Save</button>
     <button type="button" onclick="saveCompletionAndShareLink()">📲 Save & WhatsApp Client Link</button>
+    <button type="button" onclick="deleteCompletionClientResponse()" style="background:#b91c1c;color:white;">Delete Client Submission (Admin)</button>
     <button onclick="generateCompletionPDF()">PDF</button>
   </div>
 </div>
@@ -4344,6 +4352,8 @@ function onCompletionInvoiceSelect() {
   document.getElementById("c_startDate").value = formatDateToInput(rec.date);
   document.getElementById("c_totalAmount").value = rec.grandTotal || "";
   document.getElementById("c_clientAddress").value = "";
+  try { const saved=JSON.parse(localStorage.getItem("completion_"+invoiceNo)||"{}"); document.getElementById("c_witness1Name").value=saved.witness1Name||""; document.getElementById("c_witness2Name").value=saved.witness2Name||""; } catch(_){}
+  setTimeout(async()=>{try{const saved=await window.veCompletionApi?.getCompletion(invoiceNo);if(saved){document.getElementById("c_witness1Name").value=saved.witness1Name||document.getElementById("c_witness1Name").value;document.getElementById("c_witness2Name").value=saved.witness2Name||document.getElementById("c_witness2Name").value;}}catch(e){console.warn("Completion witness data load skipped",e);}},250);
 }
 
 function getCompletionInvoiceNo() {
@@ -4374,6 +4384,7 @@ function onEstimateSelect() {
 
 function openCompletionModal(){
   // Refresh both invoice dropdowns before opening the Completion form.
+  setTimeout(()=>window.initCompletionWitnessPads?.(),80);
   populateEstimateInvoiceDropdowns();
   const modal = document.getElementById("completionModal");
   const completionSelect = document.getElementById("completion-invoice-select");
@@ -4389,6 +4400,31 @@ function closeCompletionModal(){
   completionModal.style.display="none";
 }
 
+
+(function initCompletionWitnessPads(){
+  const pads = {};
+  function setupOne(n){
+    const canvas=document.getElementById(`c_witness${n}Sign`); if(!canvas || canvas.dataset.ready) return;
+    const ctx=canvas.getContext("2d"); let drawing=false, ink=false;
+    const resize=()=>{const old=ink?canvas.toDataURL("image/png"):"";const r=canvas.getBoundingClientRect();const d=window.devicePixelRatio||1;canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(105*d));ctx.setTransform(d,0,0,d,0,0);ctx.strokeStyle="#0876d1";ctx.lineWidth=3;ctx.lineCap="round";ctx.lineJoin="round";if(old){const im=new Image();im.onload=()=>ctx.drawImage(im,0,0,r.width,105);im.src=old;}};
+    resize(); canvas.dataset.ready="1";
+    const point=e=>{const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};};
+    canvas.addEventListener("pointerdown",e=>{drawing=true;ink=true;canvas.setPointerCapture(e.pointerId);const q=point(e);ctx.beginPath();ctx.moveTo(q.x,q.y);});
+    canvas.addEventListener("pointermove",e=>{if(!drawing)return;const q=point(e);ctx.lineTo(q.x,q.y);ctx.stroke();});
+    ["pointerup","pointercancel","pointerleave"].forEach(ev=>canvas.addEventListener(ev,()=>drawing=false));
+    pads[n]={canvas,ctx,get data(){return ink?canvas.toDataURL("image/png"):"";},clear(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;}};
+  }
+  window.initCompletionWitnessPads=()=>{setupOne(1);setupOne(2);};
+  window.getCompletionWitnessSignature=n=>pads[n]?.data||"";
+  window.clearCompletionWitnessSigns=()=>{pads[1]?.clear();pads[2]?.clear();};
+})();
+
+async function deleteCompletionClientResponse(){
+  const invoiceNo=getCompletionInvoiceNo(); if(!invoiceNo)return alert("कृपया Invoice No निवडा.");
+  if(!confirm("या Completion ची Client Signature आणि Client Submission कायमची Delete करायची आहे का?"))return;
+  try{if(!window.veCompletionApi?.deleteCustomerResponse)throw new Error("Delete सुविधा उपलब्ध नाही.");await window.veCompletionApi.deleteCustomerResponse(invoiceNo);alert("Client Submission Delete झाली.");}
+  catch(e){alert("Delete झाले नाही: "+(e.message||e));}
+}
 
 async function saveCompletion(){
   const invoiceNo = getCompletionInvoiceNo();
@@ -4410,6 +4446,10 @@ async function saveCompletion(){
     startDate: c_startDate.value,
     endDate: c_endDate.value,
     totalAmount: c_totalAmount.value,
+    witness1Name: document.getElementById("c_witness1Name")?.value || "",
+    witness1Signature: window.getCompletionWitnessSignature?.(1) || "",
+    witness2Name: document.getElementById("c_witness2Name")?.value || "",
+    witness2Signature: window.getCompletionWitnessSignature?.(2) || "",
     haveCheckedItems: oldLocal.haveCheckedItems || (isNewConstruction ? defaultHaveChecked : []),
     clientToken: oldLocal.clientToken || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2))),
     createdAt: oldLocal.createdAt || new Date().toISOString()
@@ -4432,7 +4472,7 @@ async function saveCompletionAndShareLink(){
   try {
     const data = await saveCompletion();
     if (!data) { if (popup) popup.close(); return; }
-    const base = "https://vai27717.github.io/Your-Estimate/";
+    const base = "https://vai27717.github.io/Your-Completion/";
     const link = base + "?view=completion&id=" + encodeURIComponent(data.invoiceNo) + "&key=" + encodeURIComponent(data.clientToken);
     const message = "नमस्कार " + (data.clientName || "" ) + ",\n\nVaibhav Enterprises कडून Work Completion तपासण्यासाठी खालील लिंक उघडा. HAVE CHECKED मधील पूर्ण झालेली कामे निवडा, गरज असल्यास New Add करा आणि शेवटी Signature करून Submit करा.\n\n" + link;
     const mobile = String(data.clientMobile || "").replace(/\D/g, "");
@@ -4612,14 +4652,11 @@ ${(() => {
     <table class="sign-table">
       <tr>
         <td style="vertical-align:top;">
-          ${clientResponse?.signature ? `<b>Client Signature</b><br><img src="${clientResponse.signature}" alt="Client Signature" style="display:inline-block;width:170px;height:56px;object-fit:contain;vertical-align:middle;"><br><b>${escapeCompletionHtml(clientResponse.clientName || ownerName)}</b><br><br>` : ""}
-          ${getOwnerSignatureHtml("completion", getCompletionInvoiceNo())}
-          <br>
-          <b>Owner</b>
-        <br><br>
-        <b>${ownerName}</b>
-        <br><br>
-        Date: ${today}
+          <b>Owner Signature</b><br>
+          ${clientResponse?.signature ? `<img src="${clientResponse.signature}" alt="Owner Signature" style="display:inline-block;width:230px;height:82px;object-fit:contain;vertical-align:middle;"><br>` : `<div style="height:82px;width:230px;"></div>`}
+          <b>Owner</b><br>
+          <b>${escapeCompletionHtml(ownerName)}</b><br><br>
+          Date: ${liveDate}
         </td>
 
         <td style="text-align:center; vertical-align:top; padding-left:60px;">
@@ -4629,11 +4666,13 @@ ${(() => {
           <b>Vaibhav Enterprises</b>
         </td>
       </tr>
+      <tr><td colspan="2" style="padding-top:28px;vertical-align:top;">
+        <div style="display:flex;gap:35px;align-items:flex-start;">
+          <div style="width:45%;"><b>1. साक्षीदार</b><br><b>${escapeCompletionHtml(clientResponse?.witness1Name || "")}</b><br>${clientResponse?.witness1Signature ? `<img src="${clientResponse.witness1Signature}" alt="Witness 1 Signature" style="width:180px;height:65px;object-fit:contain;display:block;">` : `<div style="height:65px;"></div>`}<span>सही</span></div>
+          <div style="width:45%;"><b>2. दुसरा साक्षीदार</b><br><b>${escapeCompletionHtml(clientResponse?.witness2Name || "")}</b><br>${clientResponse?.witness2Signature ? `<img src="${clientResponse.witness2Signature}" alt="Witness 2 Signature" style="width:180px;height:65px;object-fit:contain;display:block;">` : `<div style="height:65px;"></div>`}<span>सही</span></div>
+        </div>
+      </td></tr>
     </table>
-
-  
-
-
 
 </body>
   </html>
@@ -13496,7 +13535,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 <script type="module" id="ve-completion-customer-module">
   import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
-  import { getFirestore, setDoc, getDoc, doc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+  import { getFirestore, setDoc, getDoc, doc, updateDoc, serverTimestamp, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
   const completionFirebaseConfig = {
     apiKey: "AIzaSyBaaV8A69XqckjnVuMCy6F5GyEuqRJvt_Y",
@@ -13522,15 +13561,22 @@ document.addEventListener('DOMContentLoaded', () => {
     },
     async getCustomerResponse(id) {
       const snap = await getDoc(completionDoc(id));
-      return snap.exists() ? (snap.data().clientResponse || null) : null;
+      if (!snap.exists()) return null;
+      const data=snap.data(); return data.clientResponse ? {...data.clientResponse, witness1Name:data.witness1Name||"", witness1Signature:data.witness1Signature||"", witness2Name:data.witness2Name||"", witness2Signature:data.witness2Signature||""} : null;
     },
     async submitCustomerResponse(id, token, response) {
       const ref = completionDoc(id);
-      const snap = await getDoc(ref);
-      if (!snap.exists()) throw new Error("Completion Form सापडला नाही.");
-      const saved = snap.data();
-      if (!saved.clientToken || saved.clientToken !== token) throw new Error("ही Client Link योग्य नाही किंवा कालबाह्य झाली आहे.");
-      await updateDoc(ref, { clientResponse: response, clientResponseAt: serverTimestamp() });
+      await runTransaction(completionDb, async tx => {
+        const snap=await tx.get(ref); if(!snap.exists()) throw new Error("Completion Form सापडला नाही.");
+        const saved=snap.data();
+        if(!saved.clientToken || saved.clientToken!==token) throw new Error("ही Client Link योग्य नाही किंवा कालबाह्य झाली आहे.");
+        if(saved.clientResponse) throw new Error("ही Completion माहिती आधीच Submit झाली आहे. बदलासाठी Vaibhav Enterprises शी संपर्क करा.");
+        tx.update(ref,{clientResponse:response,clientResponseAt:serverTimestamp()});
+      });
+      return true;
+    },
+    async deleteCustomerResponse(id) {
+      await updateDoc(completionDoc(id), {clientResponse:deleteField(), clientResponseAt:deleteField()});
       return true;
     }
   };
