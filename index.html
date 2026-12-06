@@ -1986,13 +1986,14 @@ table td{border-color:#2b4058!important}
 
     <input id="c_totalAmount" placeholder="Total Amount">
 
-    <h4 style="margin:14px 0 6px;font-weight:700;">साक्षीदार 1</h4>
-    <input id="c_witness1Name" placeholder="साक्षीदार 1 चे नाव">
+    <h4 style="margin:14px 0 6px;font-weight:700;">1. Witness (Optional)</h4>
+    <input id="c_witness1Name" placeholder="Witness 1 Name (Optional)">
     <canvas id="c_witness1Sign" class="ve-witness-pad" aria-label="Witness 1 Signature"></canvas>
-    <h4 style="margin:14px 0 6px;font-weight:700;">साक्षीदार 2</h4>
-    <input id="c_witness2Name" placeholder="साक्षीदार 2 चे नाव">
+    <h4 style="margin:14px 0 6px;font-weight:700;">2. Witness (Optional)</h4>
+    <input id="c_witness2Name" placeholder="Witness 2 Name (Optional)">
     <canvas id="c_witness2Sign" class="ve-witness-pad" aria-label="Witness 2 Signature"></canvas>
     <button type="button" onclick="clearCompletionWitnessSigns()">Clear Witness Signatures</button>
+    <button type="button" onclick="openOwnerSignature('completion')">✍️ Owner Signature (Optional)</button>
     <button onclick="saveCompletion()">Save</button>
     <button type="button" onclick="saveCompletionAndShareLink()">📲 Save & WhatsApp Client Link</button>
     <button type="button" onclick="deleteCompletionClientResponse()" style="background:#b91c1c;color:white;">Delete Client Submission (Admin)</button>
@@ -4353,7 +4354,7 @@ function onCompletionInvoiceSelect() {
   document.getElementById("c_totalAmount").value = rec.grandTotal || "";
   document.getElementById("c_clientAddress").value = "";
   try { const saved=JSON.parse(localStorage.getItem("completion_"+invoiceNo)||"{}"); document.getElementById("c_witness1Name").value=saved.witness1Name||""; document.getElementById("c_witness2Name").value=saved.witness2Name||""; } catch(_){}
-  setTimeout(async()=>{try{const saved=await window.veCompletionApi?.getCompletion(invoiceNo);if(saved){document.getElementById("c_witness1Name").value=saved.witness1Name||document.getElementById("c_witness1Name").value;document.getElementById("c_witness2Name").value=saved.witness2Name||document.getElementById("c_witness2Name").value;}}catch(e){console.warn("Completion witness data load skipped",e);}},250);
+  setTimeout(async()=>{try{const saved=await window.veCompletionApi?.getCompletion(invoiceNo);if(saved){document.getElementById("c_witness1Name").value=saved.witness1Name||document.getElementById("c_witness1Name").value;document.getElementById("c_witness2Name").value=saved.witness2Name||document.getElementById("c_witness2Name").value;window.loadCompletionWitnessSignatures?.(invoiceNo);}}catch(e){console.warn("Completion witness data load skipped",e);}},250);
 }
 
 function getCompletionInvoiceNo() {
@@ -4410,13 +4411,14 @@ function closeCompletionModal(){
     resize(); canvas.dataset.ready="1";
     const point=e=>{const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};};
     canvas.addEventListener("pointerdown",e=>{drawing=true;ink=true;canvas.setPointerCapture(e.pointerId);const q=point(e);ctx.beginPath();ctx.moveTo(q.x,q.y);});
-    canvas.addEventListener("pointermove",e=>{if(!drawing)return;const q=point(e);ctx.lineTo(q.x,q.y);ctx.stroke();});
+    canvas.addEventListener("pointermove",e=>{if(!drawing)return;const q=point(e);ctx.lineTo(q.x,q.y);ctx.stroke();if(pads[n])localStorage.setItem(`ve_completion_witness_${getCompletionInvoiceNo()}_${n}`,canvas.toDataURL("image/png"));});
     ["pointerup","pointercancel","pointerleave"].forEach(ev=>canvas.addEventListener(ev,()=>drawing=false));
-    pads[n]={canvas,ctx,get data(){return ink?canvas.toDataURL("image/png"):"";},clear(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;}};
+    pads[n]={canvas,ctx,get data(){return ink?canvas.toDataURL("image/png"):"";},markSaved(){ink=true;},clear(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;}};
   }
   window.initCompletionWitnessPads=()=>{setupOne(1);setupOne(2);};
+  window.loadCompletionWitnessSignatures=(recordId)=>{[1,2].forEach(n=>{const raw=localStorage.getItem(`ve_completion_witness_${recordId}_${n}`);if(!raw||!pads[n])return;const im=new Image();im.onload=()=>{const c=pads[n].canvas,r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;pads[n].ctx.drawImage(im,0,0,r.width,105);pads[n].markSaved?.();};im.src=raw;});};
   window.getCompletionWitnessSignature=n=>pads[n]?.data||"";
-  window.clearCompletionWitnessSigns=()=>{pads[1]?.clear();pads[2]?.clear();};
+  window.clearCompletionWitnessSigns=()=>{[1,2].forEach(n=>{pads[n]?.clear();localStorage.removeItem(`ve_completion_witness_${getCompletionInvoiceNo()}_${n}`);});};
 })();
 
 async function deleteCompletionClientResponse(){
@@ -4516,6 +4518,8 @@ async function generateCompletionPDF(shareOnly = false) {
 
   // -------- Owner Name Logic --------
   const ownerName = d.clientName || "House Owner";
+  const mainOwnerSignature = localStorage.getItem("ve_owner_signature_completion_" + d.estimateNo) || "";
+  const ownerSignatureForPdf = mainOwnerSignature || clientResponse?.signature || "";
 
   // -------- Live Date Logic --------
   const today = new Date();
@@ -4653,7 +4657,7 @@ ${(() => {
       <tr>
         <td style="vertical-align:top;">
           <b>Owner Signature</b><br>
-          ${clientResponse?.signature ? `<img src="${clientResponse.signature}" alt="Owner Signature" style="display:inline-block;width:230px;height:82px;object-fit:contain;vertical-align:middle;"><br>` : `<div style="height:82px;width:230px;"></div>`}
+          ${ownerSignatureForPdf ? `<img src="${ownerSignatureForPdf}" alt="Owner Signature" style="display:inline-block;width:230px;height:82px;object-fit:contain;vertical-align:middle;"><br>` : `<div style="height:82px;width:230px;"></div>`}
           <b>Owner</b><br>
           <b>${escapeCompletionHtml(ownerName)}</b><br><br>
           Date: ${liveDate}
@@ -4668,8 +4672,8 @@ ${(() => {
       </tr>
       <tr><td colspan="2" style="padding-top:28px;vertical-align:top;">
         <div style="display:flex;gap:35px;align-items:flex-start;">
-          <div style="width:45%;"><b>1. साक्षीदार</b><br><b>${escapeCompletionHtml(clientResponse?.witness1Name || "")}</b><br>${clientResponse?.witness1Signature ? `<img src="${clientResponse.witness1Signature}" alt="Witness 1 Signature" style="width:180px;height:65px;object-fit:contain;display:block;">` : `<div style="height:65px;"></div>`}<span>सही</span></div>
-          <div style="width:45%;"><b>2. दुसरा साक्षीदार</b><br><b>${escapeCompletionHtml(clientResponse?.witness2Name || "")}</b><br>${clientResponse?.witness2Signature ? `<img src="${clientResponse.witness2Signature}" alt="Witness 2 Signature" style="width:180px;height:65px;object-fit:contain;display:block;">` : `<div style="height:65px;"></div>`}<span>सही</span></div>
+          <div style="width:45%;"><b>1. Witness</b><br><b>${escapeCompletionHtml(clientResponse?.witness1Name || "")}</b><br>${clientResponse?.witness1Signature ? `<img src="${clientResponse.witness1Signature}" alt="Witness 1 Signature" style="width:180px;height:65px;object-fit:contain;display:block;">` : `<div style="height:65px;"></div>`}<span>Signature</span></div>
+          <div style="width:45%;"><b>2. Witness</b><br><b>${escapeCompletionHtml(clientResponse?.witness2Name || "")}</b><br>${clientResponse?.witness2Signature ? `<img src="${clientResponse.witness2Signature}" alt="Witness 2 Signature" style="width:180px;height:65px;object-fit:contain;display:block;">` : `<div style="height:65px;"></div>`}<span>Signature</span></div>
         </div>
       </td></tr>
     </table>
