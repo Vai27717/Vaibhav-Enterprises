@@ -4354,6 +4354,7 @@ function onCompletionInvoiceSelect() {
   if (!invoiceNo) return;
   const rec = (DATA.invoices || []).find(x => x.id === invoiceNo);
   if (!rec) return alert("Invoice सापडला नाही.");
+  renderCompletionFallbackItems(DEFAULT_COMPLETION_ITEMS);
   document.getElementById("c_clientName").value = rec.client || "";
   document.getElementById("c_clientMobile").value = rec.contact || "";
   document.getElementById("c_subject").value = rec.work || "";
@@ -4361,7 +4362,7 @@ function onCompletionInvoiceSelect() {
   document.getElementById("c_totalAmount").value = rec.grandTotal || "";
   document.getElementById("c_clientAddress").value = "";
   try { const saved=JSON.parse(localStorage.getItem("completion_"+invoiceNo)||"{}"); document.getElementById("c_witness1Name").value=saved.witness1Name||""; document.getElementById("c_witness2Name").value=saved.witness2Name||""; } catch(_){}
-  setTimeout(async()=>{try{const saved=await window.veCompletionApi?.getCompletion(invoiceNo);if(saved){const cr=saved.clientResponse||{};document.getElementById("c_witness1Name").value=cr.witness1Name||saved.witness1Name||document.getElementById("c_witness1Name").value;document.getElementById("c_witness2Name").value=cr.witness2Name||saved.witness2Name||document.getElementById("c_witness2Name").value;[[0,cr.signature],[1,cr.witness1Signature||saved.witness1Signature],[2,cr.witness2Signature||saved.witness2Signature]].forEach(([n,v])=>{if(v)localStorage.setItem(`ve_completion_fallback_${invoiceNo}_${n}`,v);});window.loadCompletionWitnessSignatures?.(invoiceNo);renderCompletionFallbackItems(saved.haveCheckedItems||[]);}}catch(e){console.warn("Completion witness data load skipped",e);}},250);
+  setTimeout(async()=>{try{const saved=await window.veCompletionApi?.getCompletion(invoiceNo);if(saved){const cr=saved.clientResponse||{};document.getElementById("c_witness1Name").value=cr.witness1Name||saved.witness1Name||document.getElementById("c_witness1Name").value;document.getElementById("c_witness2Name").value=cr.witness2Name||saved.witness2Name||document.getElementById("c_witness2Name").value;[[0,cr.signature],[1,cr.witness1Signature||saved.witness1Signature],[2,cr.witness2Signature||saved.witness2Signature]].forEach(([n,v])=>{if(v)localStorage.setItem(`ve_completion_fallback_${invoiceNo}_${n}`,v);});window.loadCompletionWitnessSignatures?.(invoiceNo);renderCompletionFallbackItems(Array.isArray(saved.haveCheckedItems)?saved.haveCheckedItems:DEFAULT_COMPLETION_ITEMS);}}catch(e){console.warn("Completion witness data load skipped",e);}},250);
 }
 
 function getCompletionInvoiceNo() {
@@ -4403,6 +4404,7 @@ function openCompletionModal(){
   // Always open the form; selecting an Invoice is required only when saving/generating.
   if (modal) modal.style.display = "block";
   if (getCompletionInvoiceNo()) onCompletionInvoiceSelect();
+  else renderCompletionFallbackItems(DEFAULT_COMPLETION_ITEMS);
 }
 function closeCompletionModal(){
   completionModal.style.display="none";
@@ -4431,10 +4433,14 @@ function closeCompletionModal(){
   window.clearCompletionWitnessSigns=()=>{[1,2].forEach(n=>pads[n]?.clear());};
 })();
 
+const DEFAULT_COMPLETION_ITEMS = ["All RCC and Concrete Work","Brick Work","Plaster Work","Electrical Work","Plumbing Work","Flooring Work Tiles & Marbles","Kitchen","Bathroom","Doors","Grill and Sliding Windows","External and Internal Painting Work","Fabrication Work"];
 function renderCompletionFallbackItems(items){
   const box=document.getElementById("c_fallback_checked_items"); if(!box)return;
-  const safe=items.length?items:["All RCC and Concrete Work","Brick Work","Plaster Work","Electrical Work","Plumbing Work","Flooring Work Tiles & Marbles","Kitchen","Bathroom","Doors","Grill and Sliding Windows","External and Internal Painting Work","Fabrication Work"];
-  box.innerHTML='<b>HAVE CHECKED – पूर्ण झालेली कामे निवडा</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px">'+safe.map((x,i)=>`<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" class="c-fallback-item" value="${escapeCompletionHtml(x)}">${escapeCompletionHtml(x)}</label>`).join('')+'</div>';
+  const safe=Array.isArray(items)?items:DEFAULT_COMPLETION_ITEMS;
+  box.innerHTML='<b>HAVE CHECKED – Client ला पाठवायच्या कामांची यादी</b><div style="display:flex;gap:7px;margin:9px 0;flex-wrap:wrap"><input id="c_completion_new_item" placeholder="नवीन Item लिहा" style="flex:1;min-width:160px;padding:8px;border:1px solid #cbd5e1;border-radius:7px"><button type="button" id="c_completion_add_item">+ Add Item</button></div><div id="c_completion_item_rows" style="display:grid;grid-template-columns:1fr;gap:7px"></div><small style="display:block;margin-top:7px;color:#64748b">येथून Delete केलेले Items Client च्या लिंकवर जाणार नाहीत. नवीन Add केलेले Items Client ला दिसतील.</small>';
+  const rows=box.querySelector('#c_completion_item_rows');
+  safe.forEach((item,i)=>{const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;border:1px solid #e2e8f0;border-radius:7px;padding:7px';const check=document.createElement('input');check.type='checkbox';check.className='c-fallback-item';check.value=item;const label=document.createElement('span');label.textContent=item;label.style.flex='1';const del=document.createElement('button');del.type='button';del.textContent='Delete';del.style.cssText='background:#b91c1c;color:white;padding:5px 10px;border-radius:6px';del.addEventListener('click',()=>{row.remove();});row.append(check,label,del);const hidden=document.createElement('input');hidden.type='hidden';hidden.className='c-main-item';hidden.value=item;row.append(hidden);rows.append(row);});
+  box.querySelector('#c_completion_add_item').addEventListener('click',()=>{const input=box.querySelector('#c_completion_new_item');const value=input.value.trim();if(!value)return;const exists=Array.from(rows.querySelectorAll('.c-main-item')).some(x=>x.value.toLowerCase()===value.toLowerCase());if(exists){alert('हा Item आधीच आहे.');return;}const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;border:1px solid #e2e8f0;border-radius:7px;padding:7px';const check=document.createElement('input');check.type='checkbox';check.className='c-fallback-item';check.value=value;const label=document.createElement('span');label.textContent=value;label.style.flex='1';const del=document.createElement('button');del.type='button';del.textContent='Delete';del.style.cssText='background:#b91c1c;color:white;padding:5px 10px;border-radius:6px';del.addEventListener('click',()=>row.remove());const hidden=document.createElement('input');hidden.type='hidden';hidden.className='c-main-item';hidden.value=value;row.append(check,label,del,hidden);rows.append(row);input.value='';});
 }
 
 async function submitCompletionFromMainApp(){
@@ -4474,11 +4480,7 @@ async function saveCompletion(){
   if (!invoiceNo) return alert("कृपया Invoice No निवडा.");
   const oldLocal = (() => { try { return JSON.parse(localStorage.getItem("completion_" + invoiceNo) || "{}"); } catch (_) { return {}; } })();
   const isNewConstruction = String(c_subject.value || "").toLowerCase().includes("new construction");
-  const defaultHaveChecked = [
-    "All RCC and Concrete Work", "Brick Work", "Plaster Work", "Electrical Work",
-    "Plumbing Work", "Flooring Work Tiles & Marbles", "Kitchen", "Bathroom",
-    "Doors", "Grill and Sliding Windows", "External and Internal Painting Work", "Fabrication Work"
-  ];
+  const defaultHaveChecked = DEFAULT_COMPLETION_ITEMS;
   const data = {
     invoiceNo,
     clientName: c_clientName.value,
@@ -4493,7 +4495,7 @@ async function saveCompletion(){
     witness1Signature: window.getCompletionWitnessSignature?.(1) || "",
     witness2Name: document.getElementById("c_witness2Name")?.value || "",
     witness2Signature: window.getCompletionWitnessSignature?.(2) || "",
-    haveCheckedItems: oldLocal.haveCheckedItems || (isNewConstruction ? defaultHaveChecked : []),
+    haveCheckedItems: (() => { const uiItems=Array.from(document.querySelectorAll("#c_completion_item_rows .c-main-item")).map(x=>x.value.trim()).filter(Boolean); return document.getElementById("c_completion_item_rows") ? uiItems : (Array.isArray(oldLocal.haveCheckedItems) ? oldLocal.haveCheckedItems : defaultHaveChecked); })(),
     clientToken: oldLocal.clientToken || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2))),
     createdAt: oldLocal.createdAt || new Date().toISOString()
   };
@@ -13649,7 +13651,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!snap.exists()) throw new Error("Completion Form सापडला नाही.");
       const data = snap.data();
       if (!data.clientToken || data.clientToken !== clientKey) throw new Error("ही Client Link योग्य नाही.");
-      const availableItems = Array.isArray(data.haveCheckedItems) && data.haveCheckedItems.length ? data.haveCheckedItems : defaultItems;
+      const availableItems = Array.isArray(data.haveCheckedItems) ? data.haveCheckedItems : defaultItems;
       root.querySelector("#ve-customer-status").outerHTML = `
         <div class="ve-customer-meta"><b>Client:</b> ${esc(data.clientName || "") }<br><b>Invoice No:</b> ${esc(invoiceNo)}<br><b>Work:</b> ${esc(data.subject || "")}</div>
         <p style="font-weight:700;margin:12px 0 5px">HAVE CHECKED:</p>
