@@ -1986,13 +1986,20 @@ table td{border-color:#2b4058!important}
 
     <input id="c_totalAmount" placeholder="Total Amount">
 
-    <h4 style="margin:14px 0 6px;font-weight:700;">1. Witness (Optional)</h4>
-    <input id="c_witness1Name" placeholder="Witness 1 Name (Optional)">
+    <h4 style="margin:14px 0 6px;font-weight:700;">Client + Witness Signing (Client च्या मोबाईलवर शक्य नसल्यास येथे सही घ्या)</h4>
+    <div id="c_fallback_checked_items" style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin:8px 0;"></div>
+    <label>Client Signature</label>
+    <canvas id="c_clientSign" class="ve-witness-pad" aria-label="Client Signature"></canvas>
+    <button type="button" onclick="clearCompletionFallbackSign(0)">Clear Client Signature</button>
+    <h4 style="margin:14px 0 6px;font-weight:700;">1. Witness (Required)</h4>
+    <input id="c_witness1Name" placeholder="Witness 1 Name">
     <canvas id="c_witness1Sign" class="ve-witness-pad" aria-label="Witness 1 Signature"></canvas>
-    <h4 style="margin:14px 0 6px;font-weight:700;">2. Witness (Optional)</h4>
-    <input id="c_witness2Name" placeholder="Witness 2 Name (Optional)">
+    <button type="button" onclick="clearCompletionFallbackSign(1)">Clear Witness 1 Signature</button>
+    <h4 style="margin:14px 0 6px;font-weight:700;">2. Witness (Required)</h4>
+    <input id="c_witness2Name" placeholder="Witness 2 Name">
     <canvas id="c_witness2Sign" class="ve-witness-pad" aria-label="Witness 2 Signature"></canvas>
-    <button type="button" onclick="clearCompletionWitnessSigns()">Clear Witness Signatures</button>
+    <button type="button" onclick="clearCompletionFallbackSign(2)">Clear Witness 2 Signature</button>
+    <button type="button" onclick="submitCompletionFromMainApp()" style="background:#0876bd;color:white;">Client + Witness Sign & Submit</button>
     <button type="button" onclick="openOwnerSignature('completion')">✍️ Owner Signature (Optional)</button>
     <button onclick="saveCompletion()">Save</button>
     <button type="button" onclick="saveCompletionAndShareLink()">📲 Save & WhatsApp Client Link</button>
@@ -4354,7 +4361,7 @@ function onCompletionInvoiceSelect() {
   document.getElementById("c_totalAmount").value = rec.grandTotal || "";
   document.getElementById("c_clientAddress").value = "";
   try { const saved=JSON.parse(localStorage.getItem("completion_"+invoiceNo)||"{}"); document.getElementById("c_witness1Name").value=saved.witness1Name||""; document.getElementById("c_witness2Name").value=saved.witness2Name||""; } catch(_){}
-  setTimeout(async()=>{try{const saved=await window.veCompletionApi?.getCompletion(invoiceNo);if(saved){document.getElementById("c_witness1Name").value=saved.witness1Name||document.getElementById("c_witness1Name").value;document.getElementById("c_witness2Name").value=saved.witness2Name||document.getElementById("c_witness2Name").value;window.loadCompletionWitnessSignatures?.(invoiceNo);}}catch(e){console.warn("Completion witness data load skipped",e);}},250);
+  setTimeout(async()=>{try{const saved=await window.veCompletionApi?.getCompletion(invoiceNo);if(saved){const cr=saved.clientResponse||{};document.getElementById("c_witness1Name").value=cr.witness1Name||saved.witness1Name||document.getElementById("c_witness1Name").value;document.getElementById("c_witness2Name").value=cr.witness2Name||saved.witness2Name||document.getElementById("c_witness2Name").value;[[0,cr.signature],[1,cr.witness1Signature||saved.witness1Signature],[2,cr.witness2Signature||saved.witness2Signature]].forEach(([n,v])=>{if(v)localStorage.setItem(`ve_completion_fallback_${invoiceNo}_${n}`,v);});window.loadCompletionWitnessSignatures?.(invoiceNo);renderCompletionFallbackItems(saved.haveCheckedItems||[]);}}catch(e){console.warn("Completion witness data load skipped",e);}},250);
 }
 
 function getCompletionInvoiceNo() {
@@ -4405,21 +4412,55 @@ function closeCompletionModal(){
 (function initCompletionWitnessPads(){
   const pads = {};
   function setupOne(n){
-    const canvas=document.getElementById(`c_witness${n}Sign`); if(!canvas || canvas.dataset.ready) return;
+    const id = n===0 ? "c_clientSign" : `c_witness${n}Sign`;
+    const canvas=document.getElementById(id); if(!canvas || canvas.dataset.ready) return;
     const ctx=canvas.getContext("2d"); let drawing=false, ink=false;
+    const cacheKey=()=>`ve_completion_fallback_${getCompletionInvoiceNo()}_${n}`;
     const resize=()=>{const old=ink?canvas.toDataURL("image/png"):"";const r=canvas.getBoundingClientRect();const d=window.devicePixelRatio||1;canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(105*d));ctx.setTransform(d,0,0,d,0,0);ctx.strokeStyle="#0876d1";ctx.lineWidth=3;ctx.lineCap="round";ctx.lineJoin="round";if(old){const im=new Image();im.onload=()=>ctx.drawImage(im,0,0,r.width,105);im.src=old;}};
     resize(); canvas.dataset.ready="1";
     const point=e=>{const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};};
     canvas.addEventListener("pointerdown",e=>{drawing=true;ink=true;canvas.setPointerCapture(e.pointerId);const q=point(e);ctx.beginPath();ctx.moveTo(q.x,q.y);});
-    canvas.addEventListener("pointermove",e=>{if(!drawing)return;const q=point(e);ctx.lineTo(q.x,q.y);ctx.stroke();if(pads[n])localStorage.setItem(`ve_completion_witness_${getCompletionInvoiceNo()}_${n}`,canvas.toDataURL("image/png"));});
+    canvas.addEventListener("pointermove",e=>{if(!drawing)return;const q=point(e);ctx.lineTo(q.x,q.y);ctx.stroke();localStorage.setItem(cacheKey(),canvas.toDataURL("image/png"));});
     ["pointerup","pointercancel","pointerleave"].forEach(ev=>canvas.addEventListener(ev,()=>drawing=false));
-    pads[n]={canvas,ctx,get data(){return ink?canvas.toDataURL("image/png"):"";},markSaved(){ink=true;},clear(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;}};
+    pads[n]={canvas,ctx,get data(){return ink?canvas.toDataURL("image/png"):"";},markSaved(){ink=true;},clear(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;localStorage.removeItem(cacheKey());}};
   }
-  window.initCompletionWitnessPads=()=>{setupOne(1);setupOne(2);};
-  window.loadCompletionWitnessSignatures=(recordId)=>{[1,2].forEach(n=>{const raw=localStorage.getItem(`ve_completion_witness_${recordId}_${n}`);if(!raw||!pads[n])return;const im=new Image();im.onload=()=>{const c=pads[n].canvas,r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;pads[n].ctx.drawImage(im,0,0,r.width,105);pads[n].markSaved?.();};im.src=raw;});};
+  window.initCompletionWitnessPads=()=>{setupOne(0);setupOne(1);setupOne(2);};
+  window.loadCompletionWitnessSignatures=(recordId)=>{[0,1,2].forEach(n=>{const raw=localStorage.getItem(`ve_completion_fallback_${recordId}_${n}`);if(!raw||!pads[n])return;const im=new Image();im.onload=()=>{const c=pads[n].canvas,r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;pads[n].ctx.drawImage(im,0,0,r.width,105);pads[n].markSaved?.();};im.src=raw;});};
   window.getCompletionWitnessSignature=n=>pads[n]?.data||"";
-  window.clearCompletionWitnessSigns=()=>{[1,2].forEach(n=>{pads[n]?.clear();localStorage.removeItem(`ve_completion_witness_${getCompletionInvoiceNo()}_${n}`);});};
+  window.clearCompletionFallbackSign=n=>pads[n]?.clear();
+  window.clearCompletionWitnessSigns=()=>{[1,2].forEach(n=>pads[n]?.clear());};
 })();
+
+function renderCompletionFallbackItems(items){
+  const box=document.getElementById("c_fallback_checked_items"); if(!box)return;
+  const safe=items.length?items:["All RCC and Concrete Work","Brick Work","Plaster Work","Electrical Work","Plumbing Work","Flooring Work Tiles & Marbles","Kitchen","Bathroom","Doors","Grill and Sliding Windows","External and Internal Painting Work","Fabrication Work"];
+  box.innerHTML='<b>HAVE CHECKED – पूर्ण झालेली कामे निवडा</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px">'+safe.map((x,i)=>`<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" class="c-fallback-item" value="${escapeCompletionHtml(x)}">${escapeCompletionHtml(x)}</label>`).join('')+'</div>';
+}
+
+async function submitCompletionFromMainApp(){
+  const invoiceNo=getCompletionInvoiceNo(); if(!invoiceNo)return alert("कृपया Invoice No निवडा.");
+  try{
+    const data=await saveCompletion();
+    const checkedItems=Array.from(document.querySelectorAll(".c-fallback-item:checked")).map(x=>x.value);
+    if(!checkedItems.length)return alert("कृपया किमान एक पूर्ण झालेले काम निवडा.");
+    const clientSign=window.getCompletionWitnessSignature?.(0)||"";
+    if(!clientSign)return alert("कृपया Client Signature करा.");
+    const witness1Name=document.getElementById("c_witness1Name")?.value.trim()||"";
+    const witness2Name=document.getElementById("c_witness2Name")?.value.trim()||"";
+    const witness1Signature=window.getCompletionWitnessSignature?.(1)||"";
+    const witness2Signature=window.getCompletionWitnessSignature?.(2)||"";
+    if(!witness1Name||!witness1Signature)return alert("कृपया Witness 1 चे नाव आणि सही पूर्ण करा.");
+    if(!witness2Name||!witness2Signature)return alert("कृपया Witness 2 चे नाव आणि सही पूर्ण करा.");
+    await window.veCompletionApi.submitCustomerResponse(invoiceNo,data.clientToken,{
+      clientName:data.clientName||"",checkedItems,signature:clientSign,
+      witness1Name,witness1Signature,
+      witness2Name,witness2Signature,
+      submittedAt:new Date().toISOString(),submittedFrom:"main-app"
+    });
+    alert("Client आणि Witness यांची Completion माहिती यशस्वीपणे Submit झाली.");
+  }catch(e){alert("Submit झाले नाही: "+(e.message||e));}
+}
+
 
 async function deleteCompletionClientResponse(){
   const invoiceNo=getCompletionInvoiceNo(); if(!invoiceNo)return alert("कृपया Invoice No निवडा.");
@@ -4519,7 +4560,11 @@ async function generateCompletionPDF(shareOnly = false) {
   // -------- Owner Name Logic --------
   const ownerName = d.clientName || "House Owner";
   const mainOwnerSignature = localStorage.getItem("ve_owner_signature_completion_" + d.estimateNo) || "";
-  const ownerSignatureForPdf = mainOwnerSignature || clientResponse?.signature || "";
+  const ownerSignatureForPdf = clientResponse?.signature || mainOwnerSignature || "";
+  const completionWitness1Name = clientResponse?.witness1Name || document.getElementById("c_witness1Name")?.value || "";
+  const completionWitness1Signature = clientResponse?.witness1Signature || window.getCompletionWitnessSignature?.(1) || "";
+  const completionWitness2Name = clientResponse?.witness2Name || document.getElementById("c_witness2Name")?.value || "";
+  const completionWitness2Signature = clientResponse?.witness2Signature || window.getCompletionWitnessSignature?.(2) || "";
 
   // -------- Live Date Logic --------
   const today = new Date();
@@ -13566,7 +13611,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async getCustomerResponse(id) {
       const snap = await getDoc(completionDoc(id));
       if (!snap.exists()) return null;
-      const data=snap.data(); return data.clientResponse ? {...data.clientResponse, witness1Name:data.witness1Name||"", witness1Signature:data.witness1Signature||"", witness2Name:data.witness2Name||"", witness2Signature:data.witness2Signature||""} : null;
+      const data=snap.data(); return data.clientResponse ? {...data.clientResponse, witness1Name:data.clientResponse.witness1Name||data.witness1Name||"", witness1Signature:data.clientResponse.witness1Signature||data.witness1Signature||"", witness2Name:data.clientResponse.witness2Name||data.witness2Name||"", witness2Signature:data.clientResponse.witness2Signature||data.witness2Signature||""} : null;
     },
     async submitCustomerResponse(id, token, response) {
       const ref = completionDoc(id);
