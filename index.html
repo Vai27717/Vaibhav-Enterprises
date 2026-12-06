@@ -1987,6 +1987,7 @@ table td{border-color:#2b4058!important}
 
     <button type="button" onclick="openOwnerSignature('completion')">✍️ Owner Signature</button>
     <button onclick="saveCompletion()">Save</button>
+    <button type="button" onclick="saveCompletionAndShareLink()">📲 Save & WhatsApp Client Link</button>
     <button onclick="generateCompletionPDF()">PDF</button>
   </div>
 </div>
@@ -4389,9 +4390,18 @@ function closeCompletionModal(){
 }
 
 
-function saveCompletion(){
+async function saveCompletion(){
+  const invoiceNo = getCompletionInvoiceNo();
+  if (!invoiceNo) return alert("कृपया Invoice No निवडा.");
+  const oldLocal = (() => { try { return JSON.parse(localStorage.getItem("completion_" + invoiceNo) || "{}"); } catch (_) { return {}; } })();
+  const isNewConstruction = String(c_subject.value || "").toLowerCase().includes("new construction");
+  const defaultHaveChecked = [
+    "All RCC and Concrete Work", "Brick Work", "Plaster Work", "Electrical Work",
+    "Plumbing Work", "Flooring Work Tiles & Marbles", "Kitchen", "Bathroom",
+    "Doors", "Grill and Sliding Windows", "External and Internal Painting Work", "Fabrication Work"
+  ];
   const data = {
-    invoiceNo: getCompletionInvoiceNo(),
+    invoiceNo,
     clientName: c_clientName.value,
     clientAddress: c_clientAddress.value,
     clientMobile: c_clientMobile.value,
@@ -4400,27 +4410,47 @@ function saveCompletion(){
     startDate: c_startDate.value,
     endDate: c_endDate.value,
     totalAmount: c_totalAmount.value,
-    createdAt: new Date()
+    haveCheckedItems: oldLocal.haveCheckedItems || (isNewConstruction ? defaultHaveChecked : []),
+    clientToken: oldLocal.clientToken || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2))),
+    createdAt: oldLocal.createdAt || new Date().toISOString()
   };
+  localStorage.setItem("completion_" + invoiceNo, JSON.stringify(data));
+  try {
+    if (!window.veCompletionApi) throw new Error("Firestore अजून सुरू झालेले नाही. काही सेकंदांनी पुन्हा प्रयत्न करा.");
+    await window.veCompletionApi.saveCompletion(data);
+    alert("Completion Saved ✅");
+    return data;
+  } catch (err) {
+    console.error("Completion save failed:", err);
+    alert("Completion Firestore मध्ये Save झाले नाही: " + (err.message || err));
+    throw err;
+  }
+}
 
-  // Local backup
-  if (!data.invoiceNo) return alert("कृपया Invoice No निवडा.");
-  localStorage.setItem("completion_"+data.invoiceNo, JSON.stringify(data));
-
-  // Firestore
-  firebase.firestore()
-    .collection("completions")
-    .doc(data.invoiceNo)
-    .set(data);
-
-  alert("Completion Saved ✅");
+async function saveCompletionAndShareLink(){
+  const popup = window.open("about:blank", "_blank");
+  try {
+    const data = await saveCompletion();
+    if (!data) { if (popup) popup.close(); return; }
+    const base = "https://vai27717.github.io/Your-Estimate/";
+    const link = base + "?view=completion&id=" + encodeURIComponent(data.invoiceNo) + "&key=" + encodeURIComponent(data.clientToken);
+    const message = "नमस्कार " + (data.clientName || "" ) + ",\n\nVaibhav Enterprises कडून Work Completion तपासण्यासाठी खालील लिंक उघडा. HAVE CHECKED मधील पूर्ण झालेली कामे निवडा, गरज असल्यास New Add करा आणि शेवटी Signature करून Submit करा.\n\n" + link;
+    const mobile = String(data.clientMobile || "").replace(/\D/g, "");
+    const whatsappUrl = "https://wa.me/" + (mobile ? mobile : "") + "?text=" + encodeURIComponent(message);
+    if (popup) popup.location.href = whatsappUrl;
+    else window.location.href = whatsappUrl;
+  } catch (err) {
+    if (popup) popup.close();
+  }
 }
 
 
 
 
 
-
+function escapeCompletionHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[ch]));
+}
 
    // -------- Construction Type Logic --------
 async function generateCompletionPDF(shareOnly = false) {
@@ -4436,6 +4466,13 @@ async function generateCompletionPDF(shareOnly = false) {
     totalAmount: document.getElementById("c_totalAmount").value
   };
   if (!d.estimateNo) return alert("आधी Invoice No निवडा.");
+
+  let clientResponse = null;
+  try {
+    if (window.veCompletionApi) clientResponse = await window.veCompletionApi.getCustomerResponse(d.estimateNo);
+  } catch (responseError) {
+    console.warn("Client Completion response could not be loaded:", responseError);
+  }
 
   // -------- Owner Name Logic --------
   const ownerName = d.clientName || "House Owner";
@@ -4553,75 +4590,11 @@ async function generateCompletionPDF(shareOnly = false) {
     <p><span class="ve-no-translate">${formattedItems}</span></p>
 
      
-${
-  (d.subject || "").toLowerCase().includes("new construction")
-    ? `
-      <div class="check-heading">HAVE CHECKED:</div>
-
-      <div class="check-grid">
-        <div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>All RCC and Concrete Work</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Brick Work</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Plaster Work</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Electrical Work</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Plumbing Work</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Flooring Work Tiles & Marbles</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Kitchen</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Bathroom</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Doors</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Grill and Sliding Windows</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>External and Internal Painting Work</span>
-</div>
-
-<div class="check-item">
-  <span class="check-mark">✔</span>
-  <span>Fabrication Work</span>
-</div>
-      </div>
-    `
-    : ""
-}
+${(() => {
+  const selected = Array.isArray(clientResponse?.checkedItems) ? clientResponse.checkedItems : [];
+  if (!(d.subject || "").toLowerCase().includes("new construction") || !selected.length) return "";
+  return `<div class="check-heading">HAVE CHECKED:</div><div class="check-grid">${selected.map(item => `<div class="check-item"><span class="check-mark">✔</span><span>${escapeCompletionHtml(item)}</span></div>`).join("")}</div>`;
+})()}
 
 
 
@@ -4639,6 +4612,7 @@ ${
     <table class="sign-table">
       <tr>
         <td style="vertical-align:top;">
+          ${clientResponse?.signature ? `<b>Client Signature</b><br><img src="${clientResponse.signature}" alt="Client Signature" style="display:inline-block;width:170px;height:56px;object-fit:contain;vertical-align:middle;"><br><b>${escapeCompletionHtml(clientResponse.clientName || ownerName)}</b><br><br>` : ""}
           ${getOwnerSignatureHtml("completion", getCompletionInvoiceNo())}
           <br>
           <b>Owner</b>
@@ -13497,6 +13471,150 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 
+
+
+<style id="ve-completion-customer-style">
+#ve-completion-customer-root{position:fixed;inset:0;z-index:2147483000;overflow:auto;background:#f3f6fa;color:#172033;font-family:Arial,sans-serif;padding:16px;box-sizing:border-box}
+#ve-completion-customer-root *{box-sizing:border-box}
+.ve-customer-card{max-width:650px;margin:12px auto;background:#fff;border-radius:16px;padding:20px;box-shadow:0 8px 28px rgba(15,23,42,.12)}
+.ve-customer-title{font-size:23px;font-weight:800;text-align:center;color:#12334a;margin:0 0 5px}
+.ve-customer-subtitle{text-align:center;color:#64748b;margin:0 0 18px;font-size:14px}
+.ve-customer-meta{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px;margin:12px 0 18px;font-size:14px;line-height:1.7}
+.ve-customer-list{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}
+.ve-customer-item{display:flex;align-items:flex-start;gap:10px;border:1px solid #dbe3ed;border-radius:10px;padding:11px;font-size:14px;line-height:1.4;min-width:0}
+.ve-customer-item input{width:21px;height:21px;min-width:21px;margin:0;accent-color:#0876bd}
+.ve-customer-add{display:flex;gap:8px;margin:12px 0}
+.ve-customer-add input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:11px;color:#111;background:#fff}
+.ve-customer-btn{border:0;border-radius:9px;padding:12px 16px;background:#0876bd;color:#fff;font-weight:700;cursor:pointer;min-height:44px}
+.ve-customer-btn.secondary{background:#475569}
+.ve-customer-sign{width:100%;height:170px;display:block;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none}
+.ve-customer-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
+.ve-customer-actions .ve-customer-btn{flex:1}
+.ve-customer-note{font-size:12px;color:#64748b;line-height:1.5}
+@media(max-width:540px){#ve-completion-customer-root{padding:8px}.ve-customer-card{padding:15px;margin:5px auto}.ve-customer-list{grid-template-columns:1fr}.ve-customer-title{font-size:20px}.ve-customer-add{flex-direction:column}.ve-customer-add .ve-customer-btn{width:100%}}
+</style>
+
+<script type="module" id="ve-completion-customer-module">
+  import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
+  import { getFirestore, setDoc, getDoc, doc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+
+  const completionFirebaseConfig = {
+    apiKey: "AIzaSyBaaV8A69XqckjnVuMCy6F5GyEuqRJvt_Y",
+    authDomain: "vaibhav-enterprises-ee336.firebaseapp.com",
+    projectId: "vaibhav-enterprises-ee336",
+    storageBucket: "vaibhav-enterprises-ee336.firebasestorage.app",
+    messagingSenderId: "172689572436",
+    appId: "1:172689572436:web:5a68b14a5fea0eb44fa3c1",
+    measurementId: "G-V4MFRFH744"
+  };
+  const completionApp = getApps().length ? getApps()[0] : initializeApp(completionFirebaseConfig);
+  const completionDb = getFirestore(completionApp);
+  const completionDoc = id => doc(completionDb, "completions", String(id));
+
+  window.veCompletionApi = {
+    async saveCompletion(data) {
+      await setDoc(completionDoc(data.invoiceNo), data, { merge: true });
+      return true;
+    },
+    async getCompletion(id) {
+      const snap = await getDoc(completionDoc(id));
+      return snap.exists() ? snap.data() : null;
+    },
+    async getCustomerResponse(id) {
+      const snap = await getDoc(completionDoc(id));
+      return snap.exists() ? (snap.data().clientResponse || null) : null;
+    },
+    async submitCustomerResponse(id, token, response) {
+      const ref = completionDoc(id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) throw new Error("Completion Form सापडला नाही.");
+      const saved = snap.data();
+      if (!saved.clientToken || saved.clientToken !== token) throw new Error("ही Client Link योग्य नाही किंवा कालबाह्य झाली आहे.");
+      await updateDoc(ref, { clientResponse: response, clientResponseAt: serverTimestamp() });
+      return true;
+    }
+  };
+
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get("view") === "completion") {
+    const invoiceNo = urlParams.get("id") || "";
+    const clientKey = urlParams.get("key") || "";
+    const root = document.createElement("div");
+    root.id = "ve-completion-customer-root";
+    document.body.appendChild(root);
+    Array.from(document.body.children).forEach(node => { if (node !== root) node.style.display = "none"; });
+
+    const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[ch]));
+    const defaultItems = ["All RCC and Concrete Work", "Brick Work", "Plaster Work", "Electrical Work", "Plumbing Work", "Flooring Work Tiles & Marbles", "Kitchen", "Bathroom", "Doors", "Grill and Sliding Windows", "External and Internal Painting Work", "Fabrication Work"];
+    root.innerHTML = '<div class="ve-customer-card"><h1 class="ve-customer-title">Vaibhav Enterprises</h1><p class="ve-customer-subtitle">Work Completion – Client Verification</p><div id="ve-customer-status">Completion Form लोड होत आहे...</div></div>';
+
+    try {
+      if (!invoiceNo || !clientKey) throw new Error("Completion Link अपूर्ण आहे.");
+      const snap = await getDoc(completionDoc(invoiceNo));
+      if (!snap.exists()) throw new Error("Completion Form सापडला नाही.");
+      const data = snap.data();
+      if (!data.clientToken || data.clientToken !== clientKey) throw new Error("ही Client Link योग्य नाही.");
+      const availableItems = Array.isArray(data.haveCheckedItems) && data.haveCheckedItems.length ? data.haveCheckedItems : defaultItems;
+      root.querySelector("#ve-customer-status").outerHTML = `
+        <div class="ve-customer-meta"><b>Client:</b> ${esc(data.clientName || "") }<br><b>Invoice No:</b> ${esc(invoiceNo)}<br><b>Work:</b> ${esc(data.subject || "")}</div>
+        <p style="font-weight:700;margin:12px 0 5px">HAVE CHECKED:</p>
+        <p class="ve-customer-note">कृपया पूर्ण झालेली कामे निवडा. न निवडलेली कामे Completion PDF मध्ये दिसणार नाहीत.</p>
+        <div class="ve-customer-list" id="ve-customer-check-list">${availableItems.map((item,i)=>`<label class="ve-customer-item"><input type="checkbox" value="${esc(item)}"><span>${esc(item)}</span></label>`).join("")}</div>
+        <p style="font-weight:700;margin:16px 0 5px">New Add</p>
+        <div class="ve-customer-add"><input id="ve-customer-new-item" type="text" placeholder="नवीन काम लिहा"><button class="ve-customer-btn" id="ve-customer-add-btn" type="button">+ New Add</button></div>
+        <p style="font-weight:700;margin:16px 0 7px">Client Signature</p>
+        <canvas id="ve-customer-signature" class="ve-customer-sign"></canvas>
+        <p class="ve-customer-note">वरील बॉक्समध्ये बोटाने किंवा माऊसने सही करा. Submit करण्यापूर्वी सही स्पष्ट आहे याची खात्री करा.</p>
+        <div class="ve-customer-actions"><button class="ve-customer-btn secondary" id="ve-customer-clear" type="button">Clear Signature</button><button class="ve-customer-btn" id="ve-customer-submit" type="button">Submit Completion</button></div>
+        <p class="ve-customer-note" id="ve-customer-feedback" aria-live="polite"></p>`;
+
+      const list = root.querySelector("#ve-customer-check-list");
+      root.querySelector("#ve-customer-add-btn").addEventListener("click", () => {
+        const input = root.querySelector("#ve-customer-new-item");
+        const value = input.value.trim();
+        if (!value) return;
+        const duplicate = Array.from(list.querySelectorAll("input")).some(el => el.value.toLowerCase() === value.toLowerCase());
+        if (duplicate) { input.value = ""; return; }
+        const label = document.createElement("label");
+        label.className = "ve-customer-item";
+        const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.value = value; checkbox.checked = true;
+        const span = document.createElement("span"); span.textContent = value;
+        label.append(checkbox, span); list.appendChild(label); input.value = "";
+      });
+
+      const canvas = root.querySelector("#ve-customer-signature");
+      const ctx = canvas.getContext("2d");
+      let drawing = false, hasInk = false;
+      const resizeCanvas = () => {
+        const old = hasInk ? canvas.toDataURL("image/png") : "";
+        const rect = canvas.getBoundingClientRect();
+        const ratio = Math.max(1, window.devicePixelRatio || 1);
+        canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(170 * ratio));
+        ctx.setTransform(ratio,0,0,ratio,0,0); ctx.lineWidth = 2.4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#111827";
+        if (old) { const img = new Image(); img.onload = () => ctx.drawImage(img,0,0,rect.width,170); img.src = old; }
+      };
+      resizeCanvas();
+      const point = ev => { const r = canvas.getBoundingClientRect(); return {x:ev.clientX-r.left,y:ev.clientY-r.top}; };
+      canvas.addEventListener("pointerdown", ev => { drawing=true; hasInk=true; canvas.setPointerCapture(ev.pointerId); const p=point(ev); ctx.beginPath(); ctx.moveTo(p.x,p.y); });
+      canvas.addEventListener("pointermove", ev => { if(!drawing)return; const p=point(ev); ctx.lineTo(p.x,p.y); ctx.stroke(); });
+      const stop = () => { drawing=false; }; canvas.addEventListener("pointerup",stop); canvas.addEventListener("pointercancel",stop); canvas.addEventListener("pointerleave",stop);
+      root.querySelector("#ve-customer-clear").addEventListener("click", () => { ctx.clearRect(0,0,canvas.width,canvas.height); hasInk=false; });
+      root.querySelector("#ve-customer-submit").addEventListener("click", async () => {
+        const feedback = root.querySelector("#ve-customer-feedback");
+        const checkedItems = Array.from(list.querySelectorAll("input[type=checkbox]:checked")).map(el=>el.value.trim()).filter(Boolean);
+        if (!checkedItems.length) { feedback.textContent="कृपया किमान एक पूर्ण झालेले काम निवडा."; return; }
+        if (!hasInk) { feedback.textContent="कृपया Signature करा."; return; }
+        const btn = root.querySelector("#ve-customer-submit"); btn.disabled=true; btn.textContent="Submitting...";
+        try {
+          await window.veCompletionApi.submitCustomerResponse(invoiceNo, clientKey, {clientName:data.clientName || "", checkedItems, signature:canvas.toDataURL("image/png"), submittedAt:new Date().toISOString()});
+          root.querySelector(".ve-customer-card").innerHTML='<h1 class="ve-customer-title">Thank You!</h1><p style="text-align:center;color:#166534;font-weight:700">तुमची Completion माहिती आणि Signature यशस्वीपणे Submit झाली आहे.</p><p style="text-align:center">Vaibhav Enterprises</p>';
+        } catch(err) { feedback.textContent="Submit झाले नाही: " + (err.message || err); btn.disabled=false; btn.textContent="Submit Completion"; }
+      });
+    } catch (err) {
+      root.querySelector("#ve-customer-status").textContent = err.message || "Completion Form उघडता आला नाही.";
+    }
+  }
+</script>
 
 </body>
 </html>
