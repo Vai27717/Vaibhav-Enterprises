@@ -5726,8 +5726,21 @@ async function saveInvoice() {
     DATA.invoices[existingIndex] = rec;
   }
 
-  // आधी Invoice डेटा सेव्ह करा; नंतर त्याच डेटावरून PDF तयार करून Drive मध्ये अपलोड करा.
-  saveData();
+  // आधी Invoice स्थानिकरीत्या सेव्ह करा आणि Firestore sync पूर्ण होण्याची वाट पाहा.
+  // येथे saveData() वापरत नाही, कारण त्यातील Firestore save unawaited आहे.
+  localStorage.setItem(KEY, JSON.stringify(DATA));
+  renderAll();
+  try {
+    if (typeof window.saveToFirestore !== 'function') {
+      throw new Error('Firestore अजून तयार झालेले नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.');
+    }
+    await window.saveToFirestore();
+  } catch (syncError) {
+    console.error('Invoice Firestore sync failed:', syncError);
+    alert('Invoice या डिव्हाइसवर सेव्ह झाला; पण Firestore मध्ये sync झाला नाही.\nकृपया इंटरनेट तपासून पुन्हा Save करा.\nकारण: ' + (syncError?.message || syncError));
+    return;
+  }
+
   let driveSaved = false;
   let driveError = null;
   try {
@@ -12920,6 +12933,7 @@ window.importSurveyToEstimate = importSurveyToEstimate;
       console.log("✅ Firestore save success");
     } catch (err) {
       console.error("❌ Firestore save error:", err);
+      throw err; // Invoice save caller must know that cloud sync failed.
     }
   }
 
