@@ -12993,7 +12993,7 @@ window.importSurveyToEstimate = importSurveyToEstimate;
 <!-- ========== Firebase Firestore integration (paste BEFORE </body>) ========== -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
-  import { getFirestore, setDoc, getDoc, doc, collection, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+  import { getFirestore, setDoc, getDoc, doc, collection, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
   // ====== तुमचा firebaseConfig ======
   const firebaseConfig = {
@@ -13013,40 +13013,77 @@ window.importSurveyToEstimate = importSurveyToEstimate;
   // Document path — तुम्ही बदलू शकता (company-wise अलग करायचा तर)
   const DOC_PATH = { collection: "apps", docId: "vaibhav_enterprises_data" };
 
-  // Save local DATA object into Firestore
+  const mainDataDoc = doc(db, DOC_PATH.collection, DOC_PATH.docId);
+  let firestoreSaveCount = 0;
+  let realtimeUnsubscribe = null;
+  let lastRemoteDataJson = "";
+
+  // Save local DATA object into Firestore. Track active writes so an incoming
+  // remote snapshot cannot replace data while this device is saving.
   async function saveToFirestore() {
+    firestoreSaveCount++;
     try {
-      // write entire DATA object (simple approach)
-      await setDoc(doc(db, DOC_PATH.collection, DOC_PATH.docId), DATA);
+      await setDoc(mainDataDoc, DATA);
       console.log("✅ Firestore save success");
     } catch (err) {
       console.error("❌ Firestore save error:", err);
       throw err; // Invoice save caller must know that cloud sync failed.
+    } finally {
+      firestoreSaveCount = Math.max(0, firestoreSaveCount - 1);
     }
   }
 
-  // Load data from Firestore into local DATA/localStorage
+  function applyRemoteFirestoreData(remote, source) {
+    if (!remote || typeof remote !== "object") return;
+    DATA = remote;
+    DATA.expenses = DATA.expenses || [];
+    DATA.homeExpenses = DATA.homeExpenses || [];
+    DATA.homeMaterials = DATA.homeMaterials || [];
+    DATA.paidPayments = DATA.paidPayments || [];
+    DATA.orders = DATA.orders || [];
+    DATA.invoices = DATA.invoices || [];
+    DATA.estimates = DATA.estimates || [];
+    DATA.labor = DATA.labor || [];
+    normalizeExpenseBankData();
+    const json = JSON.stringify(DATA);
+    if (json === lastRemoteDataJson) return;
+    lastRemoteDataJson = json;
+    localStorage.setItem(KEY, json);
+    renderAll();
+    console.log("🔄 Firestore data synced from", source || "cloud");
+  }
+
+  // Load data from Firestore into local DATA/localStorage.
   async function loadFromFirestore() {
     try {
-      const snap = await getDoc(doc(db, DOC_PATH.collection, DOC_PATH.docId));
+      const snap = await getDoc(mainDataDoc);
       if (snap.exists()) {
-        const remote = snap.data();
-        // merge or overwrite — येथे मी overwrite करतो (सरल)
-        DATA = remote;
-        DATA.expenses = DATA.expenses || [];
-        DATA.homeExpenses = DATA.homeExpenses || [];
-        DATA.homeMaterials = DATA.homeMaterials || [];
-        const migratedExpenseBanks = normalizeExpenseBankData();
-        localStorage.setItem(KEY, JSON.stringify(DATA));
-        renderAll();
-        if (migratedExpenseBanks) await saveToFirestore();
+        applyRemoteFirestoreData(snap.data(), "initial load");
         console.log("✅ Firestore data loaded");
       } else {
         console.log("⚠️ No Firestore document found at", DOC_PATH);
       }
+      startRealtimeFirestoreSync();
     } catch (err) {
       console.error("❌ Firestore load error:", err);
+      // Still start the listener: it may recover when the connection returns.
+      startRealtimeFirestoreSync();
     }
+  }
+
+  // Keep Desktop and Mobile in sync while the app remains open.
+  function startRealtimeFirestoreSync() {
+    if (realtimeUnsubscribe) return;
+    realtimeUnsubscribe = onSnapshot(mainDataDoc, { includeMetadataChanges: true }, (snap) => {
+      if (!snap.exists()) return;
+      // Ignore local pending-write echoes and snapshots arriving during a local save.
+      if (snap.metadata && snap.metadata.hasPendingWrites) return;
+      if (firestoreSaveCount > 0) return;
+      applyRemoteFirestoreData(snap.data(), "real-time listener");
+    }, (err) => {
+      console.error("❌ Firestore real-time sync error:", err);
+    });
+    window.__veFirestoreRealtimeActive = true;
   }
 
   // छोटे helper: save on explicit call and when saveData() is invoked
@@ -13121,15 +13158,12 @@ window.importSurveyToEstimate = importSurveyToEstimate;
     return true;
   };
 
- // When page loads, always load from Firestore (so mobile + desktop stay in sync)
+ // Load latest Firestore data, then keep a real-time listener active.
 window.addEventListener("load", () => {
   console.log("🔄 Loading latest data from Firestore...");
   // Keep the load promise so PDF generation can wait for the latest saved company signature.
   window.__veFirestoreLoadPromise = loadFromFirestore();
 });
-
-
-  // OPTIONAL: If you want automatic push on every local save, patch saveData() (see below)
 </script>
 <!-- ========== End Firebase Firestore integration ========== -->
 
