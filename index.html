@@ -5676,71 +5676,79 @@ function generateAvailableInvoiceNo() {
 
 
 
-function saveInvoice() {
+async function saveInvoice() {
   const items = [];
   el('inv-items').querySelectorAll('.item-row').forEach(div => {
     const name = div.querySelector('.item-name').value;
     if (!name) return;
     const qty = Number(div.querySelector('.item-qty').value) || 0;
     const rate = Number(div.querySelector('.item-rate').value) || 0;
-
     items.push({
       name,
       unit: div.querySelector('.item-unit').value,
       quantity: qty,
-      rate: rate,
+      rate,
       description: div.querySelector('.item-desc').value || '',
       total: qty * rate
     });
   });
 
-  if (!items.length) {
-    return alert("Please add at least one item.");
-  }
+  if (!items.length) return alert("Please add at least one item.");
 
   const subtotal = items.reduce((sum, it) => sum + it.total, 0);
   const advance = Number(el('inv-adv').value) || 0;
   const grandTotal = subtotal;
   let invNo = el('inv-no').value.trim();
-
-  // ✅ जर हा नंबर आधीच वापरला असेल पण तोच invoice edit करत असशील तर new number नको
-  const existingIndex = DATA.invoices.findIndex(e => e.id === invNo);
-  const isNew = existingIndex === -1;
-
-  // ✅ जर फील्ड रिकामं असेल (नवीन invoice) तर नवीन नंबर दे
-  if (!invNo || !invNo.startsWith('INV-') || !/INV-\d{4}/.test(invNo)) {
+  if (!invNo || !/^INV-\d{4}$/.test(invNo)) {
     invNo = generateAvailableInvoiceNo();
     el('inv-no').value = invNo;
   }
 
+  const existingIndex = DATA.invoices.findIndex(e => e.id === invNo);
+  const isNew = existingIndex === -1;
   const rec = {
     id: invNo,
     client: el('inv-client').value || '',
     contact: el('inv-contact').value || '',
     date: el('inv-date').value || new Date().toISOString().slice(0, 10),
     work: el('inv-work').value || '',
-    items: items,
+    items,
     subtotal: subtotal.toFixed(2),
     advance: advance.toFixed(2),
     grandTotal: grandTotal.toFixed(2)
   };
 
   if (isNew) {
-    // 🟢 नवीन इनव्हॉईस असल्यास push करा
     DATA.invoices.push(rec);
-    const currentCounter = parseInt(invNo.replace('INV-', '')) || 0;
-    if (currentCounter >= DATA.counters.inv) {
-      DATA.counters.inv = currentCounter + 1;
-    }
-    alert("Invoice saved: " + invNo);
+    const currentCounter = parseInt(invNo.replace('INV-', ''), 10) || 0;
+    if (currentCounter >= DATA.counters.inv) DATA.counters.inv = currentCounter + 1;
   } else {
-    // 🟠 Existing असल्यास update करा, पण नंबर बदलू नका
     DATA.invoices[existingIndex] = rec;
-    alert("Invoice updated: " + invNo);
   }
 
+  // आधी Invoice डेटा सेव्ह करा; नंतर त्याच डेटावरून PDF तयार करून Drive मध्ये अपलोड करा.
   saveData();
+  let driveSaved = false;
+  let driveError = null;
+  try {
+    const invoiceBlob = await exportInvoicePDF(invNo, true);
+    driveSaved = await uploadPdfToInvoiceDrive(
+      rec.client || 'House Owner', invNo, 'Invoice.pdf', invoiceBlob
+    );
+  } catch (err) {
+    driveError = err;
+    console.error('Invoice Save -> Google Drive PDF upload failed:', err);
+  }
+
   clearInvoiceForm();
+  if (driveSaved) {
+    alert((isNew ? 'Invoice saved: ' : 'Invoice updated: ') + invNo +
+      '\nPDF Google Drive मधील Invoice Folder मध्ये सेव्ह झाला आहे.');
+  } else {
+    alert((isNew ? 'Invoice saved: ' : 'Invoice updated: ') + invNo +
+      '\nपण PDF Google Drive मध्ये सेव्ह झाले नाही.' +
+      (driveError?.message ? '\nकारण: ' + driveError.message : ''));
+  }
 }
 
 function renderInvoicesList() {
@@ -6087,31 +6095,94 @@ async function exportInvoicePDF(recordIdOverride = null, returnBlob = false) {
   doc.setFont("helvetica", "normal");
 
   // ---------- TABLE ROWS ----------
+  // Description कॉलमची रुंदी Qty कॉलमच्या आधीच संपते; मजकूर इतर कॉलममध्ये जाणार नाही.
+  const invoiceDescX = 16;
+  const invoiceDescWidth = 62;
+  const invoiceLineHeight = 4.6;
+  const drawInvoiceDescriptionLine = (line, lineY) => {
+    // jsPDF च्या Helvetica font मध्ये ₹ glyph नसल्यामुळे तो ¹ म्हणून दिसतो.
+    // म्हणून ₹ असलेली Description ओळ browser Unicode font मधून render करून PDF मध्ये ठेवतो.
+    if (String(line).includes('₹')) {
+      try {
+        const scale = 4;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(invoiceDescWidth * 3.7795 * scale);
+        canvas.height = Math.ceil(invoiceLineHeight * 3.7795 * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        ctx.font = 'italic 13px "Nirmala UI", "Noto Sans Devanagari", Arial, sans-serif';
+        ctx.fillStyle = '#000000';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(String(line), 0, 13);
+        doc.addImage(canvas.toDataURL('image/png'), 'PNG', invoiceDescX, lineY - 3.5,
+          invoiceDescWidth, invoiceLineHeight, undefined, 'FAST');
+        return;
+      } catch (fontRenderError) {
+        console.warn('Rupee glyph canvas render fallback:', fontRenderError);
+      }
+    }
+    doc.text(String(line), invoiceDescX, lineY);
+  };
+
   rec.items.forEach(it => {
-    const qtyText = (it.quantity !== undefined && it.quantity !== '') ? String(it.quantity) : "0";
-    const descText = (it.description && it.description.trim() !== "") ? it.description.trim() : "";
+    const qtyText = (it.quantity !== undefined && it.quantity !== '') ? String(it.quantity) : '0';
+    const descText = (it.description && String(it.description).trim() !== '') ? String(it.description).trim() : '';
+    const itemName = String(it.name || '(No Item Name)');
 
-    doc.setFont("helvetica", "bold");
-    doc.text(it.name || "(No Item Name)", 14, y);
-    doc.text(qtyText, 90, y);
-    doc.text(it.unit || '', 110, y);
-    doc.text(money(it.rate), 140, y, { align: 'right' });
-    doc.text(money(it.quantity * it.rate), 196 - 14, y, { align: 'right' });
-    y += 5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    const itemNameLines = doc.splitTextToSize(itemName, 64);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(10);
+    const descLines = descText ? doc.splitTextToSize(descText, invoiceDescWidth) : [];
 
-    if (descText) {
-      doc.setFont("helvetica", "italic");
-      doc.setFontSize(10);
-      doc.text(descText, 16, y);
-      doc.setFont("helvetica", "normal");
+    const itemNameHeight = Math.max(1, itemNameLines.length) * 5;
+    const descHeight = descLines.length * invoiceLineHeight;
+    const rowHeight = itemNameHeight + descHeight + 2;
+
+    // पूर्ण row पुढील पानावर हलवा आणि नवीन पानावर table heading पुन्हा दाखवा.
+    if (y + rowHeight > 270) {
+      doc.addPage();
+      y = 20;
+      doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
+      doc.text('Item / Description', 14, y);
+      doc.text('Qty', 90, y);
+      doc.text('Unit', 110, y);
+      doc.text('Rate', 140, y, { align: 'right' });
+      doc.text('Amount', 182, y, { align: 'right' });
+      y += 4;
+      doc.setDrawColor(255, 102, 0);
+      doc.line(14, y, 196, y);
       y += 6;
     }
 
-    if (y > 240) { doc.addPage(); y = 20; }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(itemNameLines, 14, y);
+    doc.text(qtyText, 90, y);
+    doc.text(it.unit || '', 110, y);
+    doc.text(money(it.rate), 140, y, { align: 'right' });
+    doc.text(money((Number(it.quantity) || 0) * (Number(it.rate) || 0)), 182, y, { align: 'right' });
+
+    y += itemNameHeight;
+    if (descLines.length) {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(10);
+      descLines.forEach((line, index) => drawInvoiceDescriptionLine(line, y + index * invoiceLineHeight));
+      y += descHeight;
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(11);
+    y += 2;
   });
 
   // ---------- TOTALS SECTION ----------
+  if (y + 68 > 280) {
+    doc.addPage();
+    y = 20;
+  }
   y += 2;
   doc.setDrawColor(255, 102, 0);
   doc.line(14, y, 196, y);
