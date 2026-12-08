@@ -1214,13 +1214,12 @@ table td{border-color:#2b4058!important}
   <h2>Estimate</h2>
   <div class="mt-2 mb-3">
     <label class="muted" for="estimate-language">Output Language / भाषा</label>
-    <select id="estimate-language" class="w-full md:w-64" onchange="setOutputLanguage(this.value)">
+    <select id="estimate-language" class="w-full md:w-64" onchange="onEstimateLanguageChange(this.value)">
       <option value="en">English</option>
       <option value="mr">मराठी (Marathi)</option>
       <option value="hi">हिन्दी (Hindi)</option>
     </select>
-    <button type="button" class="smallbtn mt-2" onclick="translateCurrentEstimateIntoForm()">🌐 Translate Estimate</button>
-    <small class="muted block">भाषा निवडा आणि Translate दाबा. भाषांतरानंतर मजकूर Edit करू शकता. Save केल्यावर Sheet मध्ये मूळ English मजकूरच जाईल.</small>
+    <small class="muted block">भाषा निवडताच Estimate मधील लोड केलेला मजकूर आपोआप भाषांतरित होईल. PDF आणि WhatsApp मध्येही निवडलेली भाषा वापरली जाईल.</small>
   </div>
   <div class="grid md:grid-cols-3 gap-2">
     <div>
@@ -1343,6 +1342,7 @@ table td{border-color:#2b4058!important}
   <div class="flex gap-2 mt-3">
     <button class="smallbtn" onclick="saveInvoice()">Save</button>
     <button class="smallbtn" onclick="exportInvoicePDF()">PDF</button>
+    <button class="smallbtn" onclick="saveInvoicePdfToDrive()">☁️ Drive PDF</button>
     <button onclick="toggleSection('saved-inv-list', this)" class="smallbtn mt-4">
   ➕ Show Saved Invoices
   </div>
@@ -2081,8 +2081,8 @@ table td{border-color:#2b4058!important}
 
     <div class="agreement-actions" style="margin-top:10px;">
       <button type="button" onclick="openOwnerSignature('agreement')">✍️ Owner Signature</button>
-      <button onclick="saveAgreement()">Save</button>
-      <button onclick="printAgreement()">PDF</button>
+      <button type="button" onclick="saveAgreementAndDrive()">Save</button>
+      <button type="button" onclick="printAgreement()">PDF</button>
     </div>
 
   </div>
@@ -3351,8 +3351,11 @@ async function createPdfBlobFromHtmlWindow(printWindow) {
         client: document.getElementById("est-client")?.value || "",
         contact: document.getElementById("est-contact")?.value || "",
         date: document.getElementById("est-date")?.value || "",
-        work: document.getElementById("est-work")?.value || "",
-        items: liveRowsForOutput,
+        work: (window.__veEstimateEnglishSnapshot?.id === (document.getElementById("est-no")?.value || "") ? window.__veEstimateEnglishSnapshot.work : document.getElementById("est-work")?.value) || "",
+        items: liveRowsForOutput.map((it, i) => {
+          const sourceItem = window.__veEstimateEnglishSnapshot?.id === (document.getElementById("est-no")?.value || "") ? (window.__veEstimateEnglishSnapshot.items[i] || {}) : {};
+          return { ...it, name: sourceItem.name ?? it.name, description: sourceItem.desc ?? it.description, unit: sourceItem.unit ?? it.unit };
+        }),
         subtotal: liveSub,
         discount: liveDisc,
         grandTotal: liveSub - liveSub * liveDisc / 100
@@ -3565,6 +3568,8 @@ window.loadRecord = function(estNo) {
         addItem('est', it); // addItem takes data object
     });
     recalcAll();
+    window.__veEstimateEnglishSnapshot = captureEstimateEnglishSnapshot();
+    if (getEstimateLanguage() !== "en") setTimeout(() => translateCurrentEstimateIntoForm(), 0);
 };
 
 // ---------- DELETE ESTIMATE (Local + Google Sheet) ----------
@@ -3994,8 +3999,64 @@ async function translateDocumentForm(kind) {
   }
 }
 
+function captureEstimateEnglishSnapshot() {
+  return {
+    id: document.getElementById("est-no")?.value || "",
+    work: document.getElementById("est-work")?.value || "",
+    items: Array.from(document.querySelectorAll("#est-items .item-row")).map(row => ({
+      name: row.querySelector(".item-name")?.value || "",
+      desc: row.querySelector(".item-desc")?.value || "",
+      unit: row.querySelector(".item-unit")?.value || ""
+    }))
+  };
+}
+
 async function translateCurrentEstimateIntoForm() {
-  return translateDocumentForm("estimate");
+  const target = getEstimateLanguage();
+  const currentId = document.getElementById("est-no")?.value || "";
+  let snap = window.__veEstimateEnglishSnapshot;
+  if (!snap || snap.id !== currentId) {
+    snap = captureEstimateEnglishSnapshot();
+    window.__veEstimateEnglishSnapshot = snap;
+  }
+  const rows = Array.from(document.querySelectorAll("#est-items .item-row"));
+  if (target === "en") {
+    const work = document.getElementById("est-work");
+    if (work) work.value = snap.work || "";
+    rows.forEach((row, i) => {
+      const item = snap.items[i] || {};
+      const n=row.querySelector(".item-name"), d=row.querySelector(".item-desc"), u=row.querySelector(".item-unit");
+      if(n)n.value=item.name||""; if(d)d.value=item.desc||""; if(u)u.value=item.unit||"";
+    });
+    if (typeof recalcAll === "function") recalcAll();
+    return true;
+  }
+  const fields = [];
+  const work = document.getElementById("est-work");
+  if (work) fields.push({el:work, value:snap.work||""});
+  rows.forEach((row, i) => {
+    const item = snap.items[i] || {};
+    [[".item-name",item.name],[".item-desc",item.desc],[".item-unit",item.unit]].forEach(([selector,value])=>{
+      const el=row.querySelector(selector); if(el) fields.push({el,value:value||""});
+    });
+  });
+  const sourceValues = fields.map(x=>x.value);
+  if (!sourceValues.some(x=>String(x).trim())) return true;
+  try {
+    const translated = await translateEstimateTexts(sourceValues, target, "en");
+    fields.forEach((field,i)=>{ field.el.value=translated[i]; field.el.dispatchEvent(new Event("input",{bubbles:true})); field.el.dispatchEvent(new Event("change",{bubbles:true})); });
+    if (typeof recalcAll === "function") recalcAll();
+    return true;
+  } catch (err) {
+    console.error("Estimate auto translation failed:",err);
+    alert("Estimate Translation Error: " + err.message);
+    return false;
+  }
+}
+
+async function onEstimateLanguageChange(lang) {
+  setOutputLanguage(lang);
+  return translateCurrentEstimateIntoForm();
 }
 
 function estimateAmountInWords(amount, target) {
@@ -4067,13 +4128,17 @@ async function shareEstimate(estNo) {
           "Grand Total": outputSnapshot.grandTotal || 0
         };
       } else {
-      items = Array.from(document.querySelectorAll("#est-items .item-row")).map(row => ({
-        name: row.querySelector(".item-name")?.value || "",
-        description: row.querySelector(".item-desc")?.value || "",
-        unit: row.querySelector(".item-unit")?.value || "",
-        quantity: Number(row.querySelector(".item-qty")?.value) || 0,
-        rate: Number(row.querySelector(".item-rate")?.value) || 0
-      })).filter(it => it.name);
+      const currentSnapshot = window.__veEstimateEnglishSnapshot?.id === estNo ? window.__veEstimateEnglishSnapshot : null;
+      items = Array.from(document.querySelectorAll("#est-items .item-row")).map((row, index) => {
+        const original = currentSnapshot?.items[index] || {};
+        return {
+          name: original.name ?? row.querySelector(".item-name")?.value ?? "",
+          description: original.desc ?? row.querySelector(".item-desc")?.value ?? "",
+          unit: original.unit ?? row.querySelector(".item-unit")?.value ?? "",
+          quantity: Number(row.querySelector(".item-qty")?.value) || 0,
+          rate: Number(row.querySelector(".item-rate")?.value) || 0
+        };
+      }).filter(it => it.name);
       const subtotalNow = items.reduce((sum, it) => sum + it.quantity * it.rate, 0);
       const discountNow = Number(document.getElementById("est-discount")?.value) || 0;
       r = {
@@ -4081,7 +4146,7 @@ async function shareEstimate(estNo) {
         "Customer Name": document.getElementById("est-client")?.value || "",
         "Customer Whatsapp": document.getElementById("est-contact")?.value || "",
         "Date": document.getElementById("est-date")?.value || "",
-        "Work Title": document.getElementById("est-work")?.value || "",
+        "Work Title": (currentSnapshot?.work ?? document.getElementById("est-work")?.value) || "",
         "Items": JSON.stringify(items),
         "Subtotal": subtotalNow.toFixed(2),
         "Discount": discountNow,
@@ -4099,7 +4164,7 @@ async function shareEstimate(estNo) {
     const website = rawWebsite ? (/^https?:\/\//i.test(rawWebsite) ? rawWebsite : "https://" + rawWebsite) : "";
 
     const labels = [
-      "Estimate Details", "Dear Sir/Madam", "Estimate No.", "Customer Name", "Contact No.", "Date",
+      "Estimate Details", "Dear Sir/Madam", "Estimate No.", "Customer Name", "Contact No.", "Date", "Work Title",
       "Item Details", "Description", "Qty | Unit | Rate | Amount", "Subtotal", "Discount", "Final Amount",
       "In words", "Regarding", "For more information regarding the work, please visit the website",
       "Thank you for connecting with Vaibhav Enterprises", "Download Estimate PDF"
@@ -4109,19 +4174,22 @@ async function shareEstimate(estNo) {
 
     // Translate only human-readable text. IDs, dates, quantities, rates and amounts remain unchanged.
     const amountWordsLocalized = estimateAmountInWords(r["Grand Total"] || 0, lang);
-    const translatedItems = [];
-    items.forEach(it => translatedItems.push(it.name || "", it.description || "", it.unit || ""));
+    const itemSourceTexts = [];
+    items.forEach(it => itemSourceTexts.push(it.name || "", it.description || "", it.unit || ""));
+    const translatedItems = await translateEstimateTexts(itemSourceTexts, lang, "en");
 
     const lines = [];
     lines.push('🧾 ' + L["Estimate Details"], '', '*Vaibhav Enterprises*', '', '_' + L["Dear Sir/Madam"] + '_');
     lines.push(L["Estimate No."] + ': ' + r["Estimate Number"]);
     lines.push(L["Customer Name"] + ': ' + r["Customer Name"]);
     lines.push(L["Contact No."] + ': ' + r["Customer Whatsapp"]);
-    lines.push(L["Date"] + ': ' + formatEstimateDate(r["Date"]), '', L["Item Details"] + ':');
+    lines.push(L["Date"] + ': ' + formatEstimateDate(r["Date"]));
+    if (r["Work Title"]) lines.push(L["Work Title"] + ': ' + (await translateEstimateTexts([r["Work Title"]], lang, "en"))[0]);
+    lines.push('', L["Item Details"] + ':');
 
     items.forEach((it, i) => {
       const name = translatedItems[i * 3] || it.name || "";
-      const description = (translatedItems[i * 3 + 1] || "").split(/\n\s*Material Quantity \(Per 1 Sq\.ft\.\)\s*\n/i)[0].trim();
+      const description = (translatedItems[i * 3 + 1] || it.description || "").trim();
       lines.push('• *' + name + '*');
       if (description) lines.push('_' + L["Description"] + ': ' + description + '_');
       lines.push(L["Qty | Unit | Rate | Amount"]);
@@ -4163,13 +4231,17 @@ async function exportEstimatePDF(recordOverride = null, returnBlob = false) {
   try {
     const lang = getEstimateLanguage();
     const id = recordOverride?.id || el("est-no").value || window.__veEstimateOutputSnapshot?.id || "";
-    const currentItems = Array.from(document.querySelectorAll("#est-items .item-row")).map(row => ({
-      name: row.querySelector(".item-name")?.value || "",
-      description: row.querySelector(".item-desc")?.value || "",
-      unit: row.querySelector(".item-unit")?.value || "",
-      quantity: Number(row.querySelector(".item-qty")?.value) || 0,
-      rate: Number(row.querySelector(".item-rate")?.value) || 0
-    })).filter(it => it.name);
+    const currentSnapshot = window.__veEstimateEnglishSnapshot?.id === (el("est-no").value || "") ? window.__veEstimateEnglishSnapshot : null;
+    const currentItems = Array.from(document.querySelectorAll("#est-items .item-row")).map((row, index) => {
+      const original = currentSnapshot?.items[index] || {};
+      return {
+        name: original.name ?? row.querySelector(".item-name")?.value ?? "",
+        description: original.desc ?? row.querySelector(".item-desc")?.value ?? "",
+        unit: original.unit ?? row.querySelector(".item-unit")?.value ?? "",
+        quantity: Number(row.querySelector(".item-qty")?.value) || 0,
+        rate: Number(row.querySelector(".item-rate")?.value) || 0
+      };
+    }).filter(it => it.name);
     const currentSubtotal = currentItems.reduce((sum, it) => sum + it.quantity * it.rate, 0);
     const currentDiscount = Number(el("est-discount").value) || 0;
     const outputSnap = window.__veEstimateOutputSnapshot?.id === id ? window.__veEstimateOutputSnapshot : null;
@@ -4178,7 +4250,7 @@ async function exportEstimatePDF(recordOverride = null, returnBlob = false) {
       client: el("est-client").value,
       contact: el("est-contact").value,
       date: el("est-date").value,
-      work: el("est-work").value,
+      work: currentSnapshot?.work ?? el("est-work").value,
       items: currentItems,
       subtotal: currentSubtotal,
       discount: currentDiscount,
@@ -4199,15 +4271,15 @@ async function exportEstimatePDF(recordOverride = null, returnBlob = false) {
     const translated = await translateEstimateTexts(labels, lang, "en");
     const T = Object.fromEntries(labels.map((x, i) => [x, translated[i]]));
     const company = companyTexts;
-    const translatedItemTexts = [];
-    const translatedWork = rec.work || "";
+    const translatedItemTexts = await translateEstimateTexts(itemTexts, lang, "en");
+    const translatedWork = translatedItemTexts[translatedItemTexts.length - 1] || rec.work || "";
     const translatedAmountWords = estimateAmountInWords(rec.grandTotal, lang);
 
     const esc = escapeEstimateHtml;
     const rows = (rec.items || []).map((it, i) => {
-      const name = it.name || "";
-      const desc = it.description || "";
-      const unit = it.unit || "";
+      const name = translatedItemTexts[i * 3] || it.name || "";
+      const desc = translatedItemTexts[i * 3 + 1] || it.description || "";
+      const unit = translatedItemTexts[i * 3 + 2] || it.unit || "";
       const amount = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
       return `<tr><td><b>${esc(name)}</b>${desc ? `<div class="desc">${esc(desc).replace(/\r?\n/g, '<br>')}</div>` : ''}</td><td>${esc(it.quantity)}</td><td>${esc(unit)}</td><td>${money(it.rate)}</td><td>${money(amount)}</td></tr>`;
     }).join("");
@@ -4806,7 +4878,7 @@ function closeAgreementModal(){
 
 
 
-function saveAgreement() {
+async function saveAgreement() {
 
   if (!estimateSelect.value) {
     alert("Estimate select kara");
@@ -4847,17 +4919,23 @@ function saveAgreement() {
     JSON.stringify(data)
   );
 
-  firebase.firestore()
-    .collection("agreements")
-    .doc(data.estimateNo)
-    .set(data);
-
-  alert("Agreement Saved ✅");
+  try {
+    if (!window.veAgreementApi || typeof window.veAgreementApi.saveAgreement !== "function") {
+      throw new Error("Firestore अजून सुरू झालेले नाही. काही सेकंदांनी पुन्हा प्रयत्न करा.");
+    }
+    await window.veAgreementApi.saveAgreement(data);
+    alert("Agreement Saved ✅");
+    return true;
+  } catch (err) {
+    console.error("Agreement Firestore save failed:", err);
+    alert("Agreement Firestore मध्ये सेव्ह झाले नाही: " + err.message);
+    return false;
+  }
 }
 
 
 
-async function printAgreement(shareOnly = false) {
+async function printAgreement(mode = "print") {
 
   // Wait for Firestore data (including the saved company signature) before rendering.
   try {
@@ -5400,20 +5478,30 @@ ${
 
   try {
     const agreementBlob = await createPdfBlobFromHtmlWindow(w);
-    if (shareOnly) {
+    if (mode === true || mode === "share") {
       await shareGeneratedPdf(agreementBlob, `${d.estimateNo}_Agreement.pdf`, `Vaibhav Enterprises Agreement ${d.estimateNo}`);
       w.close();
       return agreementBlob;
     }
-    await uploadPdfToInvoiceDrive(d.clientName || "House Owner", d.estimateNo, "Agreement.pdf", agreementBlob);
+    if (mode === "driveOnly") {
+      const saved = await uploadPdfToInvoiceDrive(d.clientName || "House Owner", d.estimateNo, "Agreement.pdf", agreementBlob);
+      w.close();
+      if (saved) alert("Agreement PDF Google Drive मध्ये सेव्ह झाले ✅");
+      return saved;
+    }
+    w.print();
   } catch (driveError) {
-    console.error("Agreement PDF Drive upload failed:", driveError);
-    alert((shareOnly ? "Agreement PDF Share" : "Agreement PDF Drive मध्ये सेव्ह") + " करताना त्रुटी: " + driveError.message);
+    console.error("Agreement PDF generation/upload failed:", driveError);
+    alert((mode === "share" || mode === true ? "Agreement PDF Share" : mode === "driveOnly" ? "Agreement PDF Drive मध्ये सेव्ह" : "Agreement PDF") + " करताना त्रुटी: " + driveError.message);
+    try { w.close(); } catch (_) {}
   }
-
-  w.print();
   return undefined;
+}
 
+async function saveAgreementAndDrive() {
+  const saved = await saveAgreement();
+  if (!saved) return false;
+  return await printAgreement("driveOnly");
 }
 
 
@@ -5741,26 +5829,32 @@ async function saveInvoice() {
     return;
   }
 
-  let driveSaved = false;
-  let driveError = null;
-  try {
-    const invoiceBlob = await exportInvoicePDF(invNo, true);
-    driveSaved = await uploadPdfToInvoiceDrive(
-      rec.client || 'House Owner', invNo, 'Invoice.pdf', invoiceBlob
-    );
-  } catch (err) {
-    driveError = err;
-    console.error('Invoice Save -> Google Drive PDF upload failed:', err);
-  }
-
+  // Save data only. PDF download and Drive upload remain separate user actions.
+  window.__VE_LAST_SAVED_INVOICE_NO = invNo;
   clearInvoiceForm();
-  if (driveSaved) {
-    alert((isNew ? 'Invoice saved: ' : 'Invoice updated: ') + invNo +
-      '\nPDF Google Drive मधील Invoice Folder मध्ये सेव्ह झाला आहे.');
-  } else {
-    alert((isNew ? 'Invoice saved: ' : 'Invoice updated: ') + invNo +
-      '\nपण PDF Google Drive मध्ये सेव्ह झाले नाही.' +
-      (driveError?.message ? '\nकारण: ' + driveError.message : ''));
+  alert((isNew ? 'Invoice saved: ' : 'Invoice updated: ') + invNo +
+    '\nPDF साठी PDF किंवा Drive PDF बटण वापरा.');
+}
+
+async function saveInvoicePdfToDrive() {
+  const currentId = (el('inv-no')?.value || '').trim();
+  const invoiceNo = (currentId && DATA.invoices.some(x => x.id === currentId))
+    ? currentId
+    : (window.__VE_LAST_SAVED_INVOICE_NO || '');
+  const rec = (DATA.invoices || []).find(x => x.id === invoiceNo);
+  if (!rec) {
+    alert('कृपया आधी Invoice Save करा किंवा Saved Invoices मधून Invoice उघडा.');
+    return;
+  }
+  try {
+    const invoiceBlob = await exportInvoicePDF(invoiceNo, true);
+    const uploaded = await uploadPdfToInvoiceDrive(
+      rec.client || 'House Owner', invoiceNo, 'Invoice.pdf', invoiceBlob
+    );
+    if (uploaded) alert('Invoice PDF Google Drive मधील Invoice Folder मध्ये सेव्ह झाला.');
+  } catch (err) {
+    console.error('Invoice PDF Drive upload failed:', err);
+    alert('Invoice PDF Google Drive मध्ये सेव्ह झाले नाही: ' + (err?.message || err));
   }
 }
 
@@ -6245,13 +6339,7 @@ async function exportInvoicePDF(recordIdOverride = null, returnBlob = false) {
 
   const invoiceBlob = doc.output("blob");
   if (returnBlob) return invoiceBlob;
-  try {
-    await uploadPdfToInvoiceDrive(rec.client || el("inv-client").value || "House Owner", rec.id, "Invoice.pdf", invoiceBlob);
-  } catch (driveError) {
-    console.error("Invoice PDF Drive upload failed:", driveError);
-    alert("Invoice PDF Drive मध्ये सेव्ह झाले नाही: " + driveError.message);
-  }
-
+  // Local PDF download only. Google Drive upload is handled by the separate Drive PDF button.
   doc.save(`${rec.id}_invoice.pdf`);
 }
 
@@ -12964,6 +13052,13 @@ window.importSurveyToEstimate = importSurveyToEstimate;
   // छोटे helper: save on explicit call and when saveData() is invoked
   window.saveToFirestore = saveToFirestore;
   window.loadFromFirestore = loadFromFirestore;
+  window.veAgreementApi = {
+    async saveAgreement(data) {
+      if (!data || !data.estimateNo) throw new Error("Agreement Estimate क्रमांक उपलब्ध नाही.");
+      await setDoc(doc(db, "agreements", String(data.estimateNo)), data, { merge: true });
+      return true;
+    }
+  };
 
   // Survey projects use Google Sheets + private Drive photo folders.
   // Main Estimate / Invoice Firestore functions above remain unchanged.
