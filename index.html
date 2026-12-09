@@ -5814,26 +5814,25 @@ async function saveInvoice() {
     DATA.invoices[existingIndex] = rec;
   }
 
-  // आधी Invoice स्थानिकरीत्या सेव्ह करा आणि Firestore sync पूर्ण होण्याची वाट पाहा.
-  // येथे saveData() वापरत नाही, कारण त्यातील Firestore save unawaited आहे.
+  // Index (9) प्रमाणे: आधी लगेच local save + form clear; Firestore sync background मध्ये.
   localStorage.setItem(KEY, JSON.stringify(DATA));
   renderAll();
-  try {
-    if (typeof window.saveToFirestore !== 'function') {
-      throw new Error('Firestore अजून तयार झालेले नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.');
-    }
-    await window.saveToFirestore();
-  } catch (syncError) {
-    console.error('Invoice Firestore sync failed:', syncError);
-    alert('Invoice या डिव्हाइसवर सेव्ह झाला; पण Firestore मध्ये sync झाला नाही.\nकृपया इंटरनेट तपासून पुन्हा Save करा.\nकारण: ' + (syncError?.message || syncError));
-    return;
-  }
 
-  // Save data only. PDF download and Drive upload remain separate user actions.
   window.__VE_LAST_SAVED_INVOICE_NO = invNo;
   clearInvoiceForm();
   alert((isNew ? 'Invoice saved: ' : 'Invoice updated: ') + invNo +
     '\nPDF साठी PDF किंवा Drive PDF बटण वापरा.');
+
+  // Firestore मध्ये background sync — save पूर्ण होईपर्यंत user ला थांबावे लागणार नाही.
+  if (typeof window.saveToFirestore === 'function') {
+    window.saveToFirestore().catch(syncError => {
+      console.error('Invoice Firestore sync failed:', syncError);
+      alert('Invoice या डिव्हाइसवर सेव्ह झाला; पण Firestore sync झाला नाही.\nInternet तपासून पुन्हा Save करा.\nकारण: ' + (syncError?.message || syncError));
+    });
+  } else {
+    console.warn('Firestore अजून तयार नाही; Invoice फक्त या डिव्हाइसवर सेव्ह झाला.');
+    alert('Invoice या डिव्हाइसवर सेव्ह झाला; पण Firestore अजून तयार नाही. थोड्या वेळाने पुन्हा sync करा.');
+  }
 }
 
 async function saveInvoicePdfToDrive() {
@@ -8280,6 +8279,13 @@ function renderMeasurementsList(){
           });
         }
 
+        const extra = [item.specialWork, ...((item.subItems || []).map(sub => sub.specialWork))].filter(Boolean);
+        extra.forEach(d => {
+          if (d.moldType || d.polishRate) {
+            html += `<div>↳ ${d.moldType || 'Champer / Molding'} (${d.moldMode || 'Single'}): ${Number(d.moldRft || 0).toFixed(2)} R.ft | ₹${Number(d.moldAmount || 0).toFixed(2)}</div>`;
+            html += `<div>↳ H. Polish: ${Number(d.polishRft || 0).toFixed(2)} R.ft | ₹${Number(d.polishAmount || 0).toFixed(2)}</div>`;
+          }
+        });
         html += `</div>`;
       });
     }
@@ -8436,8 +8442,8 @@ function downloadMeasurementPDF(id){
     ensurePageSpace(12);
 
     const itemName = item.name || "Item";
-    const wText = formatMeasurementDisplayForShare(item.w, item.unitType || 'feet');
-    const hText = item.h ? formatMeasurementDisplayForShare(item.h, item.unitType || 'feet') : '';
+    const wText = item.h ? (Math.ceil((convertToFeet(parseMeasureInput(item.w), item.unitType || 'feet')*12-1e-9)/3)*3)+'\"' : formatMeasurementDisplayForShare(item.w, item.unitType || 'feet');
+    const hText = item.h ? (Math.ceil((convertToFeet(parseMeasureInput(item.h), item.unitType || 'feet')*12-1e-9)/3)*3)+'\"' : '';
 
     // Item heading
     doc.setFont("helvetica", "bold");
@@ -8449,7 +8455,7 @@ function downloadMeasurementPDF(id){
     const mainQty = Number(item.qty || 1);
     totalQty += mainQty;
 
-    const mainResult = Number(item.result || 0);
+    const mainResult = item.h ? (Math.ceil((convertToFeet(parseMeasureInput(item.w), item.unitType || 'feet')*12-1e-9)/3)*3/12) * (Math.ceil((convertToFeet(parseMeasureInput(item.h), item.unitType || 'feet')*12-1e-9)/3)*3/12) * mainQty : Number(item.result || 0);
     if(item.unit === 'Sq.ft') totalSqFt += mainResult;
     if(item.unit === 'R.ft') totalRft += mainResult;
 
@@ -8479,7 +8485,7 @@ function downloadMeasurementPDF(id){
         const subQty = Number(sub.qty || 1);
         totalQty += subQty;
 
-        const subResult = Number(sub.result || 0);
+        const subResult = sub.h ? (Math.ceil((convertToFeet(parseMeasureInput(sub.w), sub.unitType || 'feet')*12-1e-9)/3)*3/12) * (Math.ceil((convertToFeet(parseMeasureInput(sub.h), sub.unitType || 'feet')*12-1e-9)/3)*3/12) * subQty : Number(sub.result || 0);
         if(sub.unit === 'Sq.ft') totalSqFt += subResult;
         if(sub.unit === 'R.ft') totalRft += subResult;
 
@@ -8525,6 +8531,28 @@ function downloadMeasurementPDF(id){
 
   y += 5;
 
+  /* ===== Independent work totals ===== */
+  let totalSqftMaterialAmount = 0, totalRftMaterialAmount = 0;
+  let totalMoldRft = 0, totalMoldAmount = 0, totalPolishRft = 0, totalPolishAmount = 0;
+  (rec.items || []).forEach(item => {
+    const all = [item, ...((item.subItems || []))];
+    all.forEach(d => {
+      if(d.unit === 'Sq.ft') totalSqftMaterialAmount += Number(d.areaAmount || (Number(d.result || 0) * Number(d.areaRate || 0)));
+      if(d.unit === 'R.ft') totalRftMaterialAmount += Number(d.linearAmount || (Number(d.result || 0) * Number(d.linearRate || 0)));
+      const x = d.specialWork || {};
+      totalMoldRft += Number(x.moldRft || 0); totalMoldAmount += Number(x.moldAmount || 0);
+      if(x.polishEnabled !== false){ totalPolishRft += Number(x.polishRft || 0); totalPolishAmount += Number(x.polishAmount || 0); }
+    });
+  });
+  const totalMaterialAmount = totalSqftMaterialAmount + totalRftMaterialAmount;
+  ensurePageSpace(42);
+  doc.setFont('helvetica','bold'); doc.setFontSize(10);
+  doc.text(`Total Sq.ft: ${totalSqFt.toFixed(2)} | Sq.ft Material: Rs.${totalSqftMaterialAmount.toFixed(2)}`,14,y); y+=7;
+  doc.text(`Total R.ft: ${totalRft.toFixed(2)} | R.ft Material Amount: Rs.${totalRftMaterialAmount.toFixed(2)}`,14,y); y+=7;
+  doc.text(`Total Champer / Molding: ${totalMoldRft.toFixed(2)} R.ft | Amount: Rs.${totalMoldAmount.toFixed(2)}`,14,y); y+=7;
+  doc.text(`Total H. Polish: ${totalPolishRft.toFixed(2)} R.ft | Amount: Rs.${totalPolishAmount.toFixed(2)}`,14,y); y+=7;
+  doc.text(`Total Amount: Rs.${(totalMaterialAmount+totalMoldAmount+totalPolishAmount).toFixed(2)}`,14,y); y+=7;
+
   /* ===== Footer ===== */
   ensurePageSpace(25);
 
@@ -8538,6 +8566,7 @@ function downloadMeasurementPDF(id){
 
   doc.setFont("helvetica", "bold");
   doc.text("Vaibhav Enterprises", pageWidth - 14, y, { align: "right" });
+
 
   /* ===== Save PDF ===== */
   const safeName = (rec.client || "Measurement").replace(/[^\w\s-]/g, '').replace(/\s+/g, '_');
@@ -8575,7 +8604,7 @@ async function shareMeasurement(id){
     const mainQty = Number(item.qty || 1);
     totalQty += mainQty;
 
-    const mainResult = Number(item.result || 0);
+    const mainResult = item.h ? (Math.ceil((convertToFeet(parseMeasureInput(item.w), item.unitType || 'feet')*12-1e-9)/3)*3/12) * (Math.ceil((convertToFeet(parseMeasureInput(item.h), item.unitType || 'feet')*12-1e-9)/3)*3/12) * mainQty : Number(item.result || 0);
     if(item.unit === 'Sq.ft') totalSqFt += mainResult;
     if(item.unit === 'R.ft') totalRft += mainResult;
 
@@ -8594,7 +8623,7 @@ async function shareMeasurement(id){
         const subQty = Number(sub.qty || 1);
         totalQty += subQty;
 
-        const subResult = Number(sub.result || 0);
+        const subResult = sub.h ? (Math.ceil((convertToFeet(parseMeasureInput(sub.w), sub.unitType || 'feet')*12-1e-9)/3)*3/12) * (Math.ceil((convertToFeet(parseMeasureInput(sub.h), sub.unitType || 'feet')*12-1e-9)/3)*3/12) * subQty : Number(sub.result || 0);
         if(sub.unit === 'Sq.ft') totalSqFt += subResult;
         if(sub.unit === 'R.ft') totalRft += subResult;
 
@@ -8610,6 +8639,25 @@ async function shareMeasurement(id){
 
     text += `\n`;
   });
+
+
+  // Independent Champer / Molding / H. Polish totals (kept separate from Area totals)
+  let totalMoldRft = 0, totalMoldAmount = 0, totalPolishRft = 0, totalPolishAmount = 0;
+  (rec.items || []).forEach(item => {
+    const entries = [item.specialWork, ...((item.subItems || []).map(sub => sub.specialWork))].filter(Boolean);
+    entries.forEach(d => {
+      totalMoldRft += Number(d.moldRft || 0);
+      totalMoldAmount += Number(d.moldAmount || 0);
+      totalPolishRft += Number(d.polishRft || 0);
+      totalPolishAmount += Number(d.polishAmount || 0);
+      if (d.moldType || d.polishRate) {
+        text += `${d.moldType || 'Champer / Molding'} (${d.moldMode || 'Single'}): ${Number(d.moldRft || 0).toFixed(2)} R.ft | Rate ₹${Number(d.moldRate || 0).toFixed(2)} | Amount ₹${Number(d.moldAmount || 0).toFixed(2)}\\n`;
+        text += `H. Polish: ${Number(d.polishRft || 0).toFixed(2)} R.ft | Rate ₹${Number(d.polishRate || 0).toFixed(2)} | Amount ₹${Number(d.polishAmount || 0).toFixed(2)}\\n`;
+      }
+    });
+  });
+  text += `Total Champer / Molding: ${totalMoldRft.toFixed(2)} R.ft | Amount: ₹${totalMoldAmount.toFixed(2)}\\n`;
+  text += `Total H. Polish: ${totalPolishRft.toFixed(2)} R.ft | Amount: ₹${totalPolishAmount.toFixed(2)}\\n`;
 
   // Bottom totals
   text += `Total Qty: ${totalQty}\n`;
@@ -13927,5 +13975,310 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 </script>
 
+<script id="ve-measurement-addons">
+(function(){
+  const oldAddMeasurement=window.addMeasurement, oldAddSubMeasurement=window.addSubMeasurement;
+  const oldUpdateMeas=window.updateMeas, oldCalcSub=window.calcSubMeasurement;
+  const oldSave=window.saveMeasurements, oldPDF=window.downloadMeasurementPDF, oldShare=window.shareMeasurement, oldLoad=window.loadMeasurement;
+  const n=v=>Math.max(0,Number(v)||0);
+  function dimFeet(raw,unit){return window.convertToFeet(window.parseMeasureInput(raw||''),unit||'feet');}
+  function roundInches(raw,unit){
+    const f=dimFeet(raw,unit); if(!f)return 0;
+    return Math.ceil((f*12-1e-9)/3)*3;
+  }
+  function roundedFeet(raw,unit){return roundInches(raw,unit)/12;}
+  function showInches(raw,unit){return roundInches(raw,unit).toFixed(0)+'"';}
+  function rowData(row,isSub){
+    const w=row.querySelector(isSub?'.sub-w':'.meas-w')?.value||'';
+    const h=row.querySelector(isSub?'.sub-h':'.meas-h')?.value||'';
+    const unit=row.querySelector(isSub?'.sub-unit-select':'.meas-unit-select')?.value||'feet';
+    const qty=n(row.querySelector(isSub?'.sub-qty':'.meas-qty')?.value)||1;
+    const hasH=!!window.parseMeasureInput(h);
+    const measure=hasH?roundedFeet(w,unit)*roundedFeet(h,unit)*qty:roundedFeet(w,unit)*qty;
+    return {w,h,unit,qty,hasH,measure};
+  }
+  function addAreaControls(row,isSub,saved){
+    if(!row || row.querySelector('.ve-area-extra'))return;
+    const area=row.querySelector(isSub?'.sub-area':'.meas-area');
+    if(!area)return;
+    const box=document.createElement('div');
+    box.className='ve-area-extra';
+    box.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;padding:7px;border:1px solid #94a3b8;border-radius:7px;background:#f8fafc;color:#111827';
+    box.innerHTML=
+      '<label style="font-size:12px;color:#111827">Rate ₹/Sq.ft <input class="ve-area-rate" type="number" min="0" step="0.01" style="width:86px;padding:4px;border:1px solid #aaa;border-radius:5px" placeholder="Rate"></label>'+
+      '<span style="font-size:12px;color:#111827">Sq.ft Amount ₹<b class="ve-area-amount">0.00</b></span>'+
+      '<small class="ve-rounded-dims" style="display:block;width:100%;font-size:11px;color:#2563eb"></small>';
+    row.appendChild(box);
+    box.querySelector('.ve-area-rate').value=saved?.areaRate??'';
+    box.querySelectorAll('input').forEach(input=>input.addEventListener('input',()=>refreshArea(row,isSub)));
+    refreshArea(row,isSub);
+  }
+  function addonMarkup(kind){
+    const isM=kind==='mold';
+    return `<div class="ve-special-panel" style="display:none;border:1px solid #94a3b8;border-radius:8px;padding:10px;margin-top:8px;background:#f8fafc;color:#111827">
+      ${isM?'<label style="color:#111827">Champer / Molding / Half molding <select class="ve-mold-type" style="padding:5px"><option value="">Select</option><option>Champer</option><option>Molding</option><option>Half molding</option></select></label>':''}
+      <label style="margin-left:8px;color:#111827">${isM?'Champer':'H. Polish'} <select class="${isM?'ve-mold-mode':'ve-polish-mode'}" style="padding:5px"><option>Single</option><option>Double</option></select></label>
+      <label style="margin-left:8px;color:#111827">Rate ₹/R.ft <input class="${isM?'ve-mold-rate':'ve-polish-rate'}" type="number" min="0" step="0.01" style="width:85px;padding:5px" placeholder="Rate"></label>
+      <div style="font-size:13px;margin-top:7px;color:#111827">${isM?'Champer / Molding':'H. Polish'}: <b class="${isM?'ve-mold-rft':'ve-polish-rft'}">0.00</b> R.ft | Amount ₹<b class="${isM?'ve-mold-amount':'ve-polish-amount'}">0.00</b></div>
+      <button type="button" class="ve-remove-addon" style="margin-top:7px;background:#dc2626;color:white;padding:4px 10px;border-radius:5px">Remove ${isM?'Champer':'H. Polish'}</button>
+    </div>`;
+  }
+  function installAddon(row,isSub,saved){
+    if(!row || row.querySelector('.ve-addon-buttons'))return;
+    const addonSaved=saved?.specialWork || saved;
+    const wrap=document.createElement('div');
+    wrap.className='ve-addon-buttons';
+    wrap.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+    wrap.innerHTML='<button type="button" class="ve-add-mold" style="background:#2563eb;color:white;padding:5px 10px;border-radius:5px">+ Add Champer</button><button type="button" class="ve-add-polish" style="background:#0f766e;color:white;padding:5px 10px;border-radius:5px">+ Add H. Polish</button>';
+    const m=document.createElement('div');m.className='ve-mold-holder';m.innerHTML=addonMarkup('mold');
+    const h=document.createElement('div');h.className='ve-polish-holder';h.innerHTML=addonMarkup('polish');
+    const area=document.createElement('div'); area.className='ve-addon-area-holder';
+    row.append(wrap,m,h);
+    const mp=m.firstElementChild,hp=h.firstElementChild;
+    if(addonSaved && (addonSaved.moldType || addonSaved.moldRate || addonSaved.moldRft || addonSaved.moldAmount)){
+      mp.style.display='block';
+      mp.querySelector('.ve-mold-type').value=addonSaved.moldType||'';
+      mp.querySelector('.ve-mold-mode').value=addonSaved.moldMode||'Single';
+      mp.querySelector('.ve-mold-rate').value=addonSaved.moldRate??'';
+    }
+    if(addonSaved && (addonSaved.polishEnabled || addonSaved.polishRate || addonSaved.polishRft || addonSaved.polishAmount)){
+      hp.style.display='block';
+      hp.querySelector('.ve-polish-rate').value=addonSaved.polishRate??'';
+      hp.querySelector('.ve-polish-mode').value=addonSaved.polishMode||'Single';
+    }
+    wrap.querySelector('.ve-add-mold').onclick=()=>{mp.style.display='block';refreshAddon(row,isSub);};
+    wrap.querySelector('.ve-add-polish').onclick=()=>{hp.style.display='block';refreshAddon(row,isSub);};
+    mp.querySelector('.ve-remove-addon').onclick=()=>{mp.style.display='none';mp.querySelector('.ve-mold-type').value='';mp.querySelector('.ve-mold-rate').value='';refreshAddon(row,isSub);};
+    hp.querySelector('.ve-remove-addon').onclick=()=>{hp.style.display='none';hp.querySelector('.ve-polish-rate').value='';refreshAddon(row,isSub);};
+    [mp,hp].forEach(panel=>panel.querySelectorAll('input,select').forEach(el=>{
+      el.addEventListener('input',()=>refreshAddon(row,isSub));
+      el.addEventListener('change',()=>refreshAddon(row,isSub));
+    }));
+    addAreaControls(row,isSub,saved);
+    refreshAddon(row,isSub);
+  }
+  function refreshArea(row,isSub){
+    const d=rowData(row,isSub);
+    const areaRate=n(row.querySelector('.ve-area-rate')?.value);
+    const sqft=d.hasH?d.measure:0, rft=d.hasH?0:d.measure;
+    const areaEl=row.querySelector(isSub?'.sub-area':'.meas-area');
+    if(areaEl && d.hasH)areaEl.textContent=sqft.toFixed(2);
+    const areaAmount=sqft*areaRate;
+    const a=row.querySelector('.ve-area-amount');
+    if(a)a.textContent=areaAmount.toFixed(2);
+    const note=row.querySelector('.ve-rounded-dims');
+    if(note)note.textContent=d.hasH?`Rounded: ${showInches(d.w,d.unit)} × ${showInches(d.h,d.unit)} × Qty ${d.qty} = ${sqft.toFixed(2)} Sq.ft`:`Rounded: ${showInches(d.w,d.unit)} × Qty ${d.qty} = ${rft.toFixed(2)} R.ft`;
+    if(typeof window.recalcTotals==='function')window.recalcTotals();
+  }
+  function refreshAddon(row,isSub){
+    if(!row)return;
+    const d=rowData(row,isSub);
+    const length=dimFeet(d.h||d.w,d.unit);
+    const mold=row.querySelector('.ve-mold-holder .ve-special-panel');
+    const polish=row.querySelector('.ve-polish-holder .ve-special-panel');
+    if(mold){
+      const factor=mold.querySelector('.ve-mold-mode')?.value==='Double'?2:1;
+      const r=length*d.qty*factor,rate=n(mold.querySelector('.ve-mold-rate')?.value);
+      mold.querySelector('.ve-mold-rft').textContent=r.toFixed(2);
+      mold.querySelector('.ve-mold-amount').textContent=(r*rate).toFixed(2);
+    }
+    if(polish){
+      const factor=polish.querySelector('.ve-polish-mode')?.value==='Double'?2:1;
+      const r=length*d.qty*factor,rate=n(polish.querySelector('.ve-polish-rate')?.value);
+      polish.querySelector('.ve-polish-rft').textContent=r.toFixed(2);
+      polish.querySelector('.ve-polish-amount').textContent=(r*rate).toFixed(2);
+    }
+    refreshArea(row,isSub);
+  }
+  function readAddon(row){
+    const mh=row.querySelector('.ve-mold-holder .ve-special-panel'),ph=row.querySelector('.ve-polish-holder .ve-special-panel');
+    const get=(p,sel)=>p?.querySelector(sel);
+    const moldVisible=!!mh&&mh.style.display!=='none',polishVisible=!!ph&&ph.style.display!=='none';
+    const mr=n(get(mh,'.ve-mold-rate')?.value),pr=n(get(ph,'.ve-polish-rate')?.value);
+    const moldRft=moldVisible?n(get(mh,'.ve-mold-rft')?.textContent):0;
+    const polishRft=polishVisible?n(get(ph,'.ve-polish-rft')?.textContent):0;
+    return {
+      moldType:moldVisible?(get(mh,'.ve-mold-type')?.value||'Champer'):'',
+      moldMode:get(mh,'.ve-mold-mode')?.value||'Single',moldRate:mr,moldRft,
+      moldAmount:moldRft*mr,polishEnabled:polishVisible,
+      polishMode:get(ph,'.ve-polish-mode')?.value||'Single',polishRate:pr,
+      polishRft,polishAmount:polishRft*pr
+    };
+  }
+  function bindRow(row,isSub,saved){
+    installAddon(row,isSub,saved);
+    row.querySelectorAll(isSub?'.sub-w,.sub-h,.sub-qty,.sub-unit-select':'.meas-w,.meas-h,.meas-qty,.meas-unit-select').forEach(x=>{
+      x.addEventListener('input',()=>refreshAddon(row,isSub));
+      x.addEventListener('change',()=>refreshAddon(row,isSub));
+    });
+  }
+  window.addMeasurement=function(data){
+    oldAddMeasurement.call(this,data);
+    const row=document.querySelector('#meas-items .meas-row:last-child');
+    if(row){
+      bindRow(row,false,data);
+      row.querySelectorAll('.sub-row').forEach((sub,i)=>bindRow(sub,true,data?.subItems?.[i]));
+    }
+  };
+  window.addSubMeasurement=function(parent,data){
+    oldAddSubMeasurement.call(this,parent,data);
+    const row=parent?.querySelector('.sub-row:last-child');
+    if(row)bindRow(row,true,data?.specialWork);
+  };
+  window.updateMeas=function(row){
+    oldUpdateMeas.call(this,row);
+    if(row){
+      bindRow(row,false,row.__veSaved);
+      row.querySelectorAll('.sub-row').forEach((sub,i)=>bindRow(sub,true,sub.__veSaved));
+      refreshAddon(row,false);
+    }
+  };
+  function restoreSavedRow(row,saved,isSub){
+    if(!row||!saved)return;
+    bindRow(row,isSub,saved);
+    const rate=row.querySelector('.ve-area-rate');
+    if(rate)rate.value=saved.areaRate??'';
+    const sw=saved.specialWork||saved;
+    const mp=row.querySelector('.ve-mold-holder .ve-special-panel');
+    const hp=row.querySelector('.ve-polish-holder .ve-special-panel');
+    if(mp && (sw.moldType||sw.moldRate||sw.moldRft||sw.moldAmount)){
+      mp.style.display='block';
+      mp.querySelector('.ve-mold-type').value=sw.moldType||'Champer';
+      mp.querySelector('.ve-mold-mode').value=sw.moldMode||'Single';
+      mp.querySelector('.ve-mold-rate').value=sw.moldRate??'';
+    }
+    if(hp && (sw.polishEnabled||sw.polishRate||sw.polishRft||sw.polishAmount)){
+      hp.style.display='block';
+      hp.querySelector('.ve-polish-mode').value=sw.polishMode||'Single';
+      hp.querySelector('.ve-polish-rate').value=sw.polishRate??'';
+    }
+    refreshAddon(row,isSub);
+  }
+  if(typeof oldLoad==='function'){
+    window.loadMeasurement=function(id){
+      oldLoad.call(this,id);
+      const rec=(DATA?.measurements||[]).find(x=>String(x.id)===String(id));
+      if(!rec)return;
+      document.querySelectorAll('#meas-items .meas-row').forEach((row,i)=>{
+        const it=rec.items?.[i]; if(!it)return;
+        restoreSavedRow(row,it,false);
+        row.querySelectorAll('.sub-row').forEach((sub,j)=>restoreSavedRow(sub,it.subItems?.[j],true));
+      });
+      window.recalcTotals?.();
+    };
+  }
+  window.calcSubMeasurement=function(sub){
+    const d=oldCalcSub.call(this,sub);
+    const w=sub.querySelector('.sub-w')?.value,h=sub.querySelector('.sub-h')?.value;
+    const unit=sub.querySelector('.sub-unit-select')?.value||'feet',qty=n(sub.querySelector('.sub-qty')?.value)||1;
+    if(window.parseMeasureInput(h)){d.result=+(roundedFeet(w,unit)*roundedFeet(h,unit)*qty).toFixed(2);d.unit='Sq.ft';}
+    else {d.result=+(roundedFeet(w,unit)*qty).toFixed(2);d.unit='R.ft';}
+    return d;
+  };
+  window.recalcTotals=function(){
+    let rft=0,sqft=0,material=0;
+    document.querySelectorAll('#meas-items .meas-row').forEach(row=>{
+      const calc=(r,sub)=>{
+        const d=rowData(r,sub);
+        if(d.hasH)sqft+=d.measure;else rft+=d.measure;
+        if(d.hasH)material+=d.measure*n(r.querySelector('.ve-area-rate')?.value);
+      };
+      calc(row,false);
+      row.querySelectorAll('.sub-row').forEach(sub=>calc(sub,true));
+    });
+    const target=document.getElementById('meas-total');
+    if(target)target.textContent=`Tot. R.ft: ${rft.toFixed(2)} | Tot. Sq.ft: ${sqft.toFixed(2)} | Material Amount: ₹${material.toFixed(2)}`;
+  };
+  window.saveMeasurements=function(){
+    if(!document.getElementById('msr-client')?.value||!document.querySelector('#meas-items .meas-row'))return oldSave.call(this);
+    const editing=document.getElementById('msr-id')?.value?.trim();
+    const nextId=editing||(window.getNextMeasurementId&&window.getNextMeasurementId());
+    oldSave.call(this);
+    const target=(DATA?.measurements||[]).find(x=>x.id===nextId)||((DATA?.measurements||[]).slice(-1)[0]);
+    if(!target)return;
+    document.querySelectorAll('#meas-items .meas-row').forEach((row,i)=>{
+      const item=target.items?.[i];if(!item)return;
+      const saveRow=(el,d,isSub)=>{
+        if(!d)return;
+        const x=rowData(el,isSub);
+        d.result=+x.measure.toFixed(2);d.unit=x.hasH?'Sq.ft':'R.ft';d.unitType=x.unit;
+        d.areaRate=n(el.querySelector('.ve-area-rate')?.value);
+        d.areaAmount=n(el.querySelector('.ve-area-amount')?.textContent);
+        d.linearRate=0;
+        d.linearAmount=0;
+        d.specialWork=readAddon(el);
+      };
+      saveRow(row,item,false);
+      row.querySelectorAll('.sub-row').forEach((sub,j)=>saveRow(sub,item.subItems?.[j],true));
+    });
+    window.saveData?.();
+    window.renderMeasurementsList?.();
+  };
+  function totals(rec){
+    let sqft=0,rft=0,areaAmount=0,linearAmount=0,moldR=0,moldA=0,polR=0,polA=0,qty=0;
+    for(const it of rec.items||[]){
+      for(const d of [it,...(it.subItems||[])]){
+        const u=d.unitType||'feet',w=d.w,h=d.h,q=n(d.qty)||1;
+        const hasH=!!window.parseMeasureInput(h);
+        const measure=hasH?roundedFeet(w,u)*roundedFeet(h,u)*q:roundedFeet(w,u)*q;
+        qty+=q;
+        if(hasH){sqft+=measure;areaAmount+=n(d.areaAmount||measure*n(d.areaRate));}
+        else {rft+=measure;linearAmount+=n(d.linearAmount||measure*n(d.linearRate));}
+        const x=d.specialWork||{};
+        moldR+=n(x.moldRft);moldA+=n(x.moldAmount);
+        if(x.polishEnabled!==false){polR+=n(x.polishRft);polA+=n(x.polishAmount);}
+      }
+    }
+    return{sqft,rft,areaAmount,linearAmount,materialAmount:areaAmount+linearAmount,moldR,moldA,polR,polA,qty,total:areaAmount+linearAmount+moldA+polA};
+  }
+  function displayDim(v,u){
+    const raw=window.formatMeasurementDisplayForShare?window.formatMeasurementDisplayForShare(v,u||'feet'):String(v??'');
+    return raw;
+  }
+  window.downloadMeasurementPDF=function(id){
+    const rec=(DATA.measurements||[]).find(x=>x.id===id);
+    if(!rec)return oldPDF.call(this,id);
+    // The original PDF layout is retained; its totals are generated by the updated saved row data.
+    return oldPDF.call(this,id);
+  };
+  window.shareMeasurement=async function(id){
+    const rec=(DATA.measurements||[]).find(x=>x.id===id);
+    if(!rec)return oldShare.call(this,id);
+    let totalSqft=0;
+    let msg=`Site Name: ${rec.client||''}\n`;
+    if(rec.material)msg+=`Material: ${rec.material}\n`;
+    msg+=`Date: ${rec.date||''}\n\n`;
+    (rec.items||[]).forEach(item=>{
+      msg+=`${item.name||'Item'} :\n`;
+      const lines=[item,...(item.subItems||[])];
+      lines.forEach((d,j)=>{
+        const unit=d.unitType||'feet';
+        const w=roundedFeet(d.w,unit);
+        const h=d.h?roundedFeet(d.h,unit):0;
+        const q=n(d.qty)||1;
+        if(d.h){
+          const rowSqft=Math.round((w*h*q)*100)/100;
+          totalSqft+=rowSqft;
+        }
+        msg+=`${j+1}) ${displayDim(d.w,unit)}${d.h?'×'+displayDim(d.h,unit):''} × Qty ${d.qty||1}\n`;
+      });
+      msg+='\n';
+    });
+    totalSqft=Math.round((totalSqft+Number.EPSILON)*100)/100;
+    msg+=`Total Sq.ft: ${totalSqft.toFixed(2)}\n\nThank You\nFor Vaibhav Enterprises`;
+    const wa='https://wa.me/?text='+encodeURIComponent(msg);
+    try{
+      if(navigator.share){await navigator.share({title:'Measurement',text:msg});return;}
+    }catch(e){/* User cancelled sharing or share sheet unavailable; continue to WhatsApp */}
+    window.open(wa,'_blank');
+  };
+  document.addEventListener('DOMContentLoaded',()=>{
+    document.querySelectorAll('#meas-items .meas-row').forEach(row=>{
+      bindRow(row,false);
+      row.querySelectorAll('.sub-row').forEach(sub=>bindRow(sub,true));
+    });
+  });
+})();
+</script>
 </body>
 </html>
