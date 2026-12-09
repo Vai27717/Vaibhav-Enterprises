@@ -16,6 +16,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="application-name" content="Vaibhav Enterprises">
+<meta name="ve-build" content="measurement-cloud-sync-fix-20261209-1">
 <title>Vaibhav Enterprises - Smart Mobile App</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -1513,6 +1514,11 @@ table td{border-color:#2b4058!important}
       <input id="msr-material" placeholder="Marble / Tiles / Granite" class="p-2 border w-full">
     </div>
 
+    <div>
+      <label for="msr-date" class="block mb-1 font-medium">Measurement Date</label>
+      <input id="msr-date" type="date" class="p-2 border w-full">
+    </div>
+
   </div>
 
   <div id="meas-items" class="space-y-3"></div>
@@ -2154,16 +2160,26 @@ function loadData(){
   renderAll(); 
 }
 
-function saveData(){ 
-  localStorage.setItem(KEY, JSON.stringify(DATA)); 
-  renderAll(); // Rerender all lists and summaries after saving
-
-  // Firestore मध्ये सुद्धा save करणे (availability check)
-  try {
-    if (typeof saveToFirestore === 'function') {
-      saveToFirestore();
-    }
-  } catch(e) { console.warn("Firestore save skipped:", e); }
+function saveData(){
+  const json = JSON.stringify(DATA);
+  localStorage.setItem(KEY, json);
+  renderAll();
+  // Keep the cloud promise visible so callers can wait for a confirmed save.
+  if (typeof window.saveToFirestore === 'function') {
+    window.__veLocalUnsynced = true;
+    window.__veLastCloudSavePromise = window.saveToFirestore().then(() => {
+      window.__veLocalUnsynced = false;
+      window.__veLastCloudSaveError = null;
+      return true;
+    }).catch(err => {
+      window.__veLocalUnsynced = true;
+      window.__veLastCloudSaveError = err;
+      console.error('Firestore save failed:', err);
+      return false;
+    });
+    return window.__veLastCloudSavePromise;
+  }
+  return Promise.resolve(false);
 }
 
 
@@ -8097,6 +8113,10 @@ function getNextMeasurementId(){
 }
 
 /* ---------- Save ---------- */
+function localDateISO(){
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
 function saveMeasurements(){
   const client = el('msr-client').value || '';
   const contact = el('msr-contact') ? (el('msr-contact').value || '') : '';
@@ -8156,7 +8176,7 @@ function saveMeasurements(){
       client,
       contact,
       material,
-      date: (index >= 0 && DATA.measurements[index].date) ? DATA.measurements[index].date : new Date().toISOString().split('T')[0],
+      date: (el('msr-date')?.value || (index >= 0 && DATA.measurements[index].date) || localDateISO()),
       items
     };
 
@@ -8177,7 +8197,7 @@ function saveMeasurements(){
       client,
       contact,
       material,
-      date: new Date().toISOString().split('T')[0],
+      date: (el('msr-date')?.value || localDateISO()),
       items
     };
 
@@ -8215,6 +8235,7 @@ function loadMeasurement(id){
   el('msr-client').value = rec.client || '';
   if(el('msr-contact')) el('msr-contact').value = rec.contact || '';
   if(el('msr-material')) el('msr-material').value = rec.material || '';
+  if(el('msr-date')) el('msr-date').value = rec.date || localDateISO();
   if(el('msr-id')) el('msr-id').value = rec.id || '';
 
   el('meas-items').innerHTML = '';
@@ -13036,6 +13057,12 @@ function importSurveyToEstimate(selectedProject){
 }
 window.importSurveyToEstimate = importSurveyToEstimate;
 
+
+// Measurement date defaults to the device's local calendar date.
+document.addEventListener('DOMContentLoaded',()=>{
+  const date=document.getElementById('msr-date');
+  if(date&&!date.value)date.value=localDateISO();
+});
 </script>
 
 <!-- ========== Firebase Firestore integration (paste BEFORE </body>) ========== -->
@@ -13065,24 +13092,59 @@ window.importSurveyToEstimate = importSurveyToEstimate;
   let firestoreSaveCount = 0;
   let realtimeUnsubscribe = null;
   let lastRemoteDataJson = "";
+  let firestoreWriteQueue = Promise.resolve();
 
-  // Save local DATA object into Firestore. Track active writes so an incoming
-  // remote snapshot cannot replace data while this device is saving.
-  async function saveToFirestore() {
+  // Serialize cloud writes. Each queued write captures the latest DATA only
+  // when it reaches the front of the queue, preventing an older write from
+  // finishing after and overwriting a newer edit from this device.
+  function saveToFirestore() {
     firestoreSaveCount++;
-    try {
-      await setDoc(mainDataDoc, DATA);
-      console.log("✅ Firestore save success");
-    } catch (err) {
+    const write = firestoreWriteQueue.then(async () => {
+      const payload = JSON.parse(JSON.stringify(DATA));
+      const json = JSON.stringify(payload);
+      const bytes = new TextEncoder().encode(json).length;
+      // Firestore document hard limit is 1 MiB; fail clearly instead of
+      // silently leaving mobile/desktop with different local copies.
+      if (bytes > 950000) {
+        throw new Error(`Firestore मधील मुख्य Data ${Math.round(bytes/1024)} KB झाला आहे. एका Document ची मर्यादा जवळ आली आहे; Cloud Save थांबवला. जुना Data सुरक्षित आहे.`);
+      }
+      await setDoc(mainDataDoc, payload);
+      lastRemoteDataJson = json;
+      window.__veLocalUnsynced = false;
+      window.__veLastCloudSaveError = null;
+      console.log(`✅ Firestore save success (${bytes} bytes)`);
+      return true;
+    });
+    firestoreWriteQueue = write.catch(err => {
+      window.__veLocalUnsynced = true;
+      window.__veLastCloudSaveError = err;
       console.error("❌ Firestore save error:", err);
-      throw err; // Invoice save caller must know that cloud sync failed.
-    } finally {
+    });
+    return write.finally(() => {
       firestoreSaveCount = Math.max(0, firestoreSaveCount - 1);
-    }
+    });
   }
 
   function applyRemoteFirestoreData(remote, source) {
     if (!remote || typeof remote !== "object") return;
+    // Do not replace a locally edited copy while its cloud write is pending/failed.
+    if (window.__veLocalUnsynced) {
+      console.warn("Skipped remote snapshot because this device has unsynced local edits.");
+      return;
+    }
+    // Recover locally saved Measurement entries that never reached Firestore.
+    // Keep cloud records authoritative when the same ID already exists.
+    const localMeasurements = Array.isArray(DATA?.measurements) ? DATA.measurements : [];
+    const remoteCopy = JSON.parse(JSON.stringify(remote));
+    const remoteMeasurements = Array.isArray(remoteCopy.measurements) ? remoteCopy.measurements : [];
+    const remoteMeasurementIds = new Set(remoteMeasurements.map(x => String(x.id)));
+    const recoveredMeasurements = localMeasurements.filter(x => x && x.id && !remoteMeasurementIds.has(String(x.id)));
+    if (recoveredMeasurements.length) {
+      remoteCopy.measurements = remoteMeasurements.concat(recoveredMeasurements);
+      window.__veLocalUnsynced = true;
+      console.warn(`Recovered ${recoveredMeasurements.length} local-only Measurement record(s).`);
+    }
+    remote = remoteCopy;
     DATA = remote;
     DATA.expenses = DATA.expenses || [];
     DATA.homeExpenses = DATA.homeExpenses || [];
@@ -13099,6 +13161,9 @@ window.importSurveyToEstimate = importSurveyToEstimate;
     localStorage.setItem(KEY, json);
     renderAll();
     console.log("🔄 Firestore data synced from", source || "cloud");
+    if (window.__veLocalUnsynced && recoveredMeasurements.length) {
+      saveToFirestore().catch(err => console.error("Recovered Measurement cloud sync failed:", err));
+    }
   }
 
   // Load data from Firestore into local DATA/localStorage.
@@ -14189,30 +14254,61 @@ document.addEventListener('DOMContentLoaded', () => {
     const target=document.getElementById('meas-total');
     if(target)target.textContent=`Tot. R.ft: ${rft.toFixed(2)} | Tot. Sq.ft: ${sqft.toFixed(2)} | Material Amount: ₹${material.toFixed(2)}`;
   };
-  window.saveMeasurements=function(){
-    if(!document.getElementById('msr-client')?.value||!document.querySelector('#meas-items .meas-row'))return oldSave.call(this);
-    const editing=document.getElementById('msr-id')?.value?.trim();
-    const nextId=editing||(window.getNextMeasurementId&&window.getNextMeasurementId());
-    oldSave.call(this);
-    const target=(DATA?.measurements||[]).find(x=>x.id===nextId)||((DATA?.measurements||[]).slice(-1)[0]);
-    if(!target)return;
-    document.querySelectorAll('#meas-items .meas-row').forEach((row,i)=>{
-      const item=target.items?.[i];if(!item)return;
-      const saveRow=(el,d,isSub)=>{
-        if(!d)return;
-        const x=rowData(el,isSub);
-        d.result=+x.measure.toFixed(2);d.unit=x.hasH?'Sq.ft':'R.ft';d.unitType=x.unit;
-        d.areaRate=n(el.querySelector('.ve-area-rate')?.value);
-        d.areaAmount=n(el.querySelector('.ve-area-amount')?.textContent);
-        d.linearRate=0;
-        d.linearAmount=0;
-        d.specialWork=readAddon(el);
-      };
-      saveRow(row,item,false);
-      row.querySelectorAll('.sub-row').forEach((sub,j)=>saveRow(sub,item.subItems?.[j],true));
-    });
-    window.saveData?.();
-    window.renderMeasurementsList?.();
+  window.saveMeasurements=async function(){
+    const client=document.getElementById('msr-client')?.value?.trim()||'';
+    if(!client){alert('Enter Customer / Site Name');return;}
+    const rows=Array.from(document.querySelectorAll('#meas-items .meas-row'));
+    if(!rows.length){alert('Add at least one measurement row');return;}
+    const saveBtn=Array.from(document.querySelectorAll('#meas button')).find(b=>b.getAttribute('onclick')==='saveMeasurements()');
+    if(saveBtn){saveBtn.disabled=true;saveBtn.textContent='Saving to Cloud...';}
+    try{
+      // Wait for the initial cloud load so a late initial snapshot cannot replace this edit.
+      if(window.__veFirestoreLoadPromise) await window.__veFirestoreLoadPromise;
+      const editing=document.getElementById('msr-id')?.value?.trim()||'';
+      const id=editing||(window.getNextMeasurementId&&window.getNextMeasurementId());
+      const contact=document.getElementById('msr-contact')?.value||'';
+      const material=document.getElementById('msr-material')?.value||'';
+      const date=document.getElementById('msr-date')?.value||localDateISO();
+      const items=rows.map(row=>{
+        const x=rowData(row,false);
+        const subs=Array.from(row.querySelectorAll('.sub-row')).map(sub=>{
+          const sd=rowData(sub,true);
+          const d=window.calcSubMeasurement(sub)||{};
+          d.w=window.parseMeasureInput(sub.querySelector('.sub-w')?.value||'');
+          d.h=window.parseMeasureInput(sub.querySelector('.sub-h')?.value||'');
+          d.qty=sd.qty;d.unitType=sd.unit;d.result=+sd.measure.toFixed(2);d.unit=sd.hasH?'Sq.ft':'R.ft';
+          d.areaRate=n(sub.querySelector('.ve-area-rate')?.value);
+          d.areaAmount=n(sub.querySelector('.ve-area-amount')?.textContent);
+          d.linearRate=0;d.linearAmount=0;d.specialWork=readAddon(sub);
+          return d;
+        });
+        const item={name:row.querySelector('.meas-name')?.value||'Item',w:window.parseMeasureInput(row.querySelector('.meas-w')?.value||''),h:window.parseMeasureInput(row.querySelector('.meas-h')?.value||''),qty:x.qty,result:+x.measure.toFixed(2),unit:x.hasH?'Sq.ft':'R.ft',unitType:x.unit,subItems:subs};
+        item.areaRate=n(row.querySelector('.ve-area-rate')?.value);
+        item.areaAmount=n(row.querySelector('.ve-area-amount')?.textContent);
+        item.linearRate=0;item.linearAmount=0;item.specialWork=readAddon(row);
+        return item;
+      });
+      const idx=(DATA.measurements||[]).findIndex(r=>String(r.id)===String(id));
+      const rec={id,client,contact,material,date,items};
+      if(idx>=0)DATA.measurements[idx]=rec;else DATA.measurements.push(rec);
+      localStorage.setItem(KEY,JSON.stringify(DATA));
+      renderMeasurementsList();
+      window.__veLocalUnsynced=true;
+      if(typeof window.saveToFirestore!=='function')throw new Error('Firestore सुरू झालेले नाही. Internet तपासा आणि पुन्हा प्रयत्न करा.');
+      await window.saveToFirestore();
+      window.__veLocalUnsynced=false;
+      if(document.getElementById('msr-id'))document.getElementById('msr-id').value='';
+      if(document.getElementById('msr-date'))document.getElementById('msr-date').value=localDateISO();
+      alert('Measurement Firestore Cloud मध्ये यशस्वीपणे Save झाले. आता Mobile आणि Desktop वर दिसेल.');
+      renderMeasurementsList();
+    }catch(err){
+      console.error('Measurement cloud save failed:',err);
+      const id=document.getElementById('msr-id');
+      if(id&&!id.value){const last=(DATA.measurements||[]).slice(-1)[0];if(last)id.value=last.id;}
+      alert('Measurement या Device वर सुरक्षित ठेवले आहे; पण Firestore Cloud Save पूर्ण झाले नाही.\nकारण: '+(err?.message||err)+'\nInternet तपासून पुन्हा Save करा.');
+    }finally{
+      if(saveBtn){saveBtn.disabled=false;saveBtn.textContent='Save';}
+    }
   };
   function totals(rec){
     let sqft=0,rft=0,areaAmount=0,linearAmount=0,moldR=0,moldA=0,polR=0,polA=0,qty=0;
