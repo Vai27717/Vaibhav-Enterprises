@@ -1519,6 +1519,28 @@ table td{border-color:#2b4058!important}
       <input id="msr-date" type="date" class="p-2 border w-full">
     </div>
 
+    <div>
+      <label for="msr-default-material-rate" class="block mb-1 font-medium">Material Rate (₹)</label>
+      <input id="msr-default-material-rate" type="number" min="0" step="0.01" placeholder="Material Rate" class="p-2 border w-full">
+    </div>
+    <div>
+      <label for="msr-default-mold-rate" class="block mb-1 font-medium">Champer / Molding / H.Molding Rate (₹/R.ft)</label>
+      <input id="msr-default-mold-rate" type="number" min="0" step="0.01" placeholder="Champer / Molding Rate" class="p-2 border w-full">
+    </div>
+    <div>
+      <label for="msr-default-polish-rate" class="block mb-1 font-medium">H. Polish Rate (₹/R.ft)</label>
+      <input id="msr-default-polish-rate" type="number" min="0" step="0.01" placeholder="H. Polish Rate" class="p-2 border w-full">
+    </div>
+    <div>
+      <label for="msr-default-unit" class="block mb-1 font-medium">Default Measurement Unit</label>
+      <select id="msr-default-unit" class="p-2 border w-full">
+        <option value="feet">Feet</option>
+        <option value="inch">Inch</option>
+        <option value="meter">Meter</option>
+        <option value="cm">Centimeter</option>
+      </select>
+    </div>
+
   </div>
 
   <div id="meas-items" class="space-y-3"></div>
@@ -7876,23 +7898,15 @@ function addSubMeasurement(parentDiv, data){
   subDiv.className = 'sub-row border rounded p-2 bg-gray-100 mt-2';
 
   subDiv.innerHTML = `
-    <div class="grid md:grid-cols-5 gap-2 items-center">
-      <input class="sub-w p-2 border rounded" type="text" placeholder="Sub Width (Ex. 7.5 or 7 1/2)">
-      <input class="sub-h p-2 border rounded" type="text" placeholder="Sub Height">
+    <div class="ve-measure-grid" style="display:grid;grid-template-columns:minmax(190px,1.35fr) minmax(150px,1.15fr) repeat(3,minmax(78px,.72fr)) minmax(105px,.9fr) minmax(105px,auto) minmax(105px,auto);gap:7px;align-items:start;min-width:1080px">
+      <div class="ve-addon-cell" style="min-width:0"><div class="font-semibold text-sm mb-1">Table Type</div><div class="ve-mold-button-slot" style="display:inline-block"></div><div class="ve-polish-button-slot" style="display:inline-block"></div></div>
+      <div class="ve-dimension-cell" style="display:flex;gap:5px;min-width:0"><input class="sub-w p-2 border rounded" type="text" placeholder="Width" style="width:50%"><input class="sub-h p-2 border rounded" type="text" placeholder="Height" style="width:50%"></div>
       <input class="sub-qty p-2 border rounded" type="number" placeholder="Qty" min="1" value="1">
-      <select class="sub-unit-select p-2 border rounded">
-        <option value="feet">Feet</option>
-        <option value="meter">Meter</option>
-        <option value="inch">Inch</option>
-        <option value="cm">Centimeter</option>
-      </select>
-      <div class="flex items-center">
-        Area: <span class="sub-area font-semibold ml-2">0.00</span>
-        <span class="sub-unit ml-1 text-sm">R.ft</span>
-      </div>
-    </div>
-    <div class="mt-2 text-right">
-      <button class="smallbtn" type="button" onclick="this.closest('.sub-row').remove(); updateMeas(this.closest('.meas-row'))">Remove Sub</button>
+      <input class="ve-area-rate p-2 border rounded" type="number" min="0" step="0.01" placeholder="Rate">
+      <select class="sub-unit-select p-2 border rounded"><option value="feet">Feet</option><option value="meter">Meter</option><option value="inch">Inch</option><option value="cm">Centimeter</option></select>
+      <div class="flex items-center">Area: <span class="sub-area font-semibold ml-2">0.00</span> <span class="sub-unit ml-1 text-sm">R.ft</span></div>
+      <button class="smallbtn" type="button" onclick="addSubMeasurement(this.closest('.meas-row'))">+ Sub Entry</button>
+      <button class="smallbtn" type="button" onclick="this.closest('.sub-row').remove(); updateMeas(this.closest('.meas-row'))">- Remove Sub</button>
     </div>
   `;
 
@@ -7949,28 +7963,18 @@ function addMeasurement(data){
   const parent = el('meas-items');
   const div = document.createElement('div');
   div.className = 'p-2 border rounded bg-gray-50 meas-row';
+  div.style.overflowX = 'auto';
 
   div.innerHTML = `
-    <div class="grid md:grid-cols-6 gap-2 items-center">
-      <input class="meas-name p-2 border rounded" placeholder="Item">
-      <input class="meas-w p-2 border rounded" type="text" placeholder="Width (Ex. 7.5 or 7 1/2)">
-      <input class="meas-h p-2 border rounded" type="text" placeholder="Height (Ex. 48 or 3 3/4)">
+    <div class="ve-measure-grid" style="display:grid;grid-template-columns:minmax(190px,1.35fr) minmax(150px,1.15fr) repeat(3,minmax(78px,.72fr)) minmax(105px,.9fr) minmax(105px,auto) minmax(105px,auto);gap:7px;align-items:start;min-width:1080px">
+      <div class="ve-addon-cell" style="min-width:0"><input class="meas-name p-2 border rounded w-full" placeholder="Item Name" style="width:100%;max-width:220px;min-width:0"><div class="ve-mold-button-slot" style="display:inline-block;margin-top:5px"></div><div class="ve-polish-button-slot" style="display:inline-block;margin-top:5px"></div></div>
+      <div class="ve-dimension-cell" style="display:flex;gap:5px;min-width:0"><input class="meas-w p-2 border rounded" type="text" placeholder="Width" style="width:50%"><input class="meas-h p-2 border rounded" type="text" placeholder="Height" style="width:50%"></div>
       <input class="meas-qty p-2 border rounded" type="number" placeholder="Qty" min="1" value="1">
-      <select class="meas-unit-select p-2 border rounded">
-        <option value="feet">Feet</option>
-        <option value="meter">Meter</option>
-        <option value="inch">Inch</option>
-        <option value="cm">Centimeter</option>
-      </select>
-      <div class="flex items-center">
-        Area: <span class="meas-area font-semibold ml-2">0.00</span>
-        <span class="meas-unit ml-1 text-sm">R.ft</span>
-      </div>
-    </div>
-
-    <div class="mt-2 flex gap-2 justify-end">
-      <button class="smallbtn" type="button" onclick="addSubMeasurement(this.closest('.meas-row'))">+ Add Sub Entry</button>
-      <button class="smallbtn" type="button" onclick="this.closest('.meas-row').remove(); recalcTotals()">Remove</button>
+      <input class="ve-area-rate p-2 border rounded" type="number" min="0" step="0.01" placeholder="Rate">
+      <select class="meas-unit-select p-2 border rounded"><option value="feet">Feet</option><option value="meter">Meter</option><option value="inch">Inch</option><option value="cm">Centimeter</option></select>
+      <div class="flex items-center">Area: <span class="meas-area font-semibold ml-2">0.00</span> <span class="meas-unit ml-1 text-sm">R.ft</span></div>
+      <button class="smallbtn" type="button" onclick="addSubMeasurement(this.closest('.meas-row'))">+ Sub Entry</button>
+      <button class="smallbtn" type="button" onclick="this.closest('.meas-row').remove(); recalcTotals()">- Remove</button>
     </div>
 
     <div class="sub-items mt-2"></div>
@@ -14069,52 +14073,67 @@ document.addEventListener('DOMContentLoaded', () => {
     const box=document.createElement('div');
     box.className='ve-area-extra';
     box.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;padding:7px;border:1px solid #94a3b8;border-radius:7px;background:#f8fafc;color:#111827';
-    box.innerHTML=
-      '<label style="font-size:12px;color:#111827">Rate ₹/Sq.ft <input class="ve-area-rate" type="number" min="0" step="0.01" style="width:86px;padding:4px;border:1px solid #aaa;border-radius:5px" placeholder="Rate"></label>'+
-      '<span style="font-size:12px;color:#111827">Sq.ft Amount ₹<b class="ve-area-amount">0.00</b></span>'+
-      '<small class="ve-rounded-dims" style="display:block;width:100%;font-size:11px;color:#2563eb"></small>';
-    row.appendChild(box);
-    box.querySelector('.ve-area-rate').value=saved?.areaRate??'';
-    box.querySelectorAll('input').forEach(input=>input.addEventListener('input',()=>refreshArea(row,isSub)));
+    box.innerHTML='<span style="font-size:13px;color:#111827;font-weight:600">Material Amount ₹<b class="ve-area-amount">0.00</b></span>';
+    const total=row.querySelector('.meas-total-row');
+    if(total) total.closest('div').insertAdjacentElement('afterend',box);
+    else row.appendChild(box);
+    const rate=row.querySelector('.ve-area-rate');
+    if(rate) rate.value=saved?.areaRate??saved?.linearRate??'';
+    rate?.addEventListener('input',()=>refreshArea(row,isSub));
     refreshArea(row,isSub);
   }
   function addonMarkup(kind){
     const isM=kind==='mold';
-    return `<div class="ve-special-panel" style="display:none;border:1px solid #94a3b8;border-radius:8px;padding:10px;margin-top:8px;background:#f8fafc;color:#111827">
-      ${isM?'<label style="color:#111827">Champer / Molding / Half molding <select class="ve-mold-type" style="padding:5px"><option value="">Select</option><option>Champer</option><option>Molding</option><option>Half molding</option></select></label>':''}
-      <label style="margin-left:8px;color:#111827">${isM?'Champer':'H. Polish'} <select class="${isM?'ve-mold-mode':'ve-polish-mode'}" style="padding:5px"><option>Single</option><option>Double</option></select></label>
-      <label style="margin-left:8px;color:#111827">Rate ₹/R.ft <input class="${isM?'ve-mold-rate':'ve-polish-rate'}" type="number" min="0" step="0.01" style="width:85px;padding:5px" placeholder="Rate"></label>
-      <div style="font-size:13px;margin-top:7px;color:#111827">${isM?'Champer / Molding':'H. Polish'}: <b class="${isM?'ve-mold-rft':'ve-polish-rft'}">0.00</b> R.ft | Amount ₹<b class="${isM?'ve-mold-amount':'ve-polish-amount'}">0.00</b></div>
-      <button type="button" class="ve-remove-addon" style="margin-top:7px;background:#dc2626;color:white;padding:4px 10px;border-radius:5px">Remove ${isM?'Champer':'H. Polish'}</button>
+    return `<div class="ve-special-panel" style="display:none;grid-column:1 / -1;grid-template-columns:minmax(180px,1.4fr) minmax(150px,1fr) minmax(150px,1fr) minmax(180px,1.3fr) auto;align-items:center;gap:8px;white-space:normal;overflow:visible;box-sizing:border-box;width:100%;max-width:100%;min-width:0;border:1px solid #94a3b8;border-radius:8px;padding:8px;margin-top:2px;background:#f8fafc;color:#111827">
+      ${isM?'<label style="display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;white-space:normal;color:#111827">Champer / Molding / Half molding <select class="ve-mold-type" style="padding:5px;max-width:100%;min-width:0"><option value="">Select</option><option>Champer</option><option>Molding</option><option>Half molding</option></select></label>':''}
+      <label style="display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;white-space:normal;color:#111827">${isM?'Champer':'H. Polish'} <select class="${isM?'ve-mold-mode':'ve-polish-mode'}" style="padding:5px;max-width:100%;min-width:0"><option>Single</option><option>Double</option></select></label>
+      <label style="display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;white-space:normal;color:#111827">Rate ₹/R.ft <input class="${isM?'ve-mold-rate':'ve-polish-rate'}" type="number" min="0" step="0.01" style="width:85px;max-width:100%;padding:5px" placeholder="Rate"></label>
+      <div style="font-size:13px;margin-top:0;color:#111827;min-width:0;white-space:normal">${isM?'Champer / Molding':'H. Polish'}: <b class="${isM?'ve-mold-rft':'ve-polish-rft'}">0.00</b> R.ft | Amount ₹<b class="${isM?'ve-mold-amount':'ve-polish-amount'}">0.00</b></div>
+      <button type="button" class="ve-remove-addon" style="margin-top:0;justify-self:end;background:#dc2626;color:white;padding:4px 10px;border-radius:5px;white-space:nowrap">Remove ${isM?'Champer':'H. Polish'}</button>
     </div>`;
   }
   function installAddon(row,isSub,saved){
-    if(!row || row.querySelector('.ve-addon-buttons'))return;
+    if(!row || row.dataset.veAddonsInstalled==='1')return;
     const addonSaved=saved?.specialWork || saved;
     const wrap=document.createElement('div');
     wrap.className='ve-addon-buttons';
-    wrap.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
-    wrap.innerHTML='<button type="button" class="ve-add-mold" style="background:#2563eb;color:white;padding:5px 10px;border-radius:5px">+ Add Champer</button><button type="button" class="ve-add-polish" style="background:#0f766e;color:white;padding:5px 10px;border-radius:5px">+ Add H. Polish</button>';
-    const m=document.createElement('div');m.className='ve-mold-holder';m.innerHTML=addonMarkup('mold');
-    const h=document.createElement('div');h.className='ve-polish-holder';h.innerHTML=addonMarkup('polish');
-    const area=document.createElement('div'); area.className='ve-addon-area-holder';
-    row.append(wrap,m,h);
+    wrap.style.cssText='display:contents';
+    wrap.innerHTML='<button type="button" class="ve-enable-mold smallbtn">+ Champer</button><button type="button" class="ve-enable-polish smallbtn">+ H. Polish</button>';
+    const moldCheck=wrap.querySelector('.ve-enable-mold');
+    const polishCheck=wrap.querySelector('.ve-enable-polish');
+    const m=document.createElement('div');m.className='ve-mold-holder';m.style.cssText='display:contents';m.innerHTML=addonMarkup('mold');
+    const h=document.createElement('div');h.className='ve-polish-holder';h.style.cssText='display:contents';h.innerHTML=addonMarkup('polish');
+    const moldSlot=row.querySelector('.ve-mold-button-slot'), polishSlot=row.querySelector('.ve-polish-button-slot');
+    if(moldSlot){moldSlot.style.cssText+=';display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;vertical-align:middle';moldSlot.append(moldCheck,m);}
+    if(polishSlot){polishSlot.style.cssText+=';display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;vertical-align:middle';polishSlot.append(polishCheck,h);}
+    [m.firstElementChild,h.firstElementChild].forEach(panel=>{
+      panel.style.gridColumn='auto';
+      panel.style.width='auto';
+      panel.style.maxWidth='none';
+      panel.style.marginTop='0';
+      panel.style.display='none';
+      panel.style.gridTemplateColumns='max-content max-content max-content max-content max-content';
+      panel.style.flex='0 0 auto';
+    });
+    row.dataset.veAddonsInstalled='1';
     const mp=m.firstElementChild,hp=h.firstElementChild;
     if(addonSaved && (addonSaved.moldType || addonSaved.moldRate || addonSaved.moldRft || addonSaved.moldAmount)){
-      mp.style.display='block';
+      mp.style.display='inline-grid';
       mp.querySelector('.ve-mold-type').value=addonSaved.moldType||'';
       mp.querySelector('.ve-mold-mode').value=addonSaved.moldMode||'Single';
       mp.querySelector('.ve-mold-rate').value=addonSaved.moldRate??'';
     }
     if(addonSaved && (addonSaved.polishEnabled || addonSaved.polishRate || addonSaved.polishRft || addonSaved.polishAmount)){
-      hp.style.display='block';
+      hp.style.display='inline-grid';
       hp.querySelector('.ve-polish-rate').value=addonSaved.polishRate??'';
       hp.querySelector('.ve-polish-mode').value=addonSaved.polishMode||'Single';
     }
-    wrap.querySelector('.ve-add-mold').onclick=()=>{mp.style.display='block';refreshAddon(row,isSub);};
-    wrap.querySelector('.ve-add-polish').onclick=()=>{hp.style.display='block';refreshAddon(row,isSub);};
-    mp.querySelector('.ve-remove-addon').onclick=()=>{mp.style.display='none';mp.querySelector('.ve-mold-type').value='';mp.querySelector('.ve-mold-rate').value='';refreshAddon(row,isSub);};
-    hp.querySelector('.ve-remove-addon').onclick=()=>{hp.style.display='none';hp.querySelector('.ve-polish-rate').value='';refreshAddon(row,isSub);};
+    moldCheck.textContent=mp.style.display!=='none'?'- Remove Champer':'+ Champer';
+    polishCheck.textContent=hp.style.display!=='none'?'- Remove H. Polish':'+ H. Polish';
+    moldCheck.addEventListener('click',()=>{const show=mp.style.display==='none';mp.style.display=show?'inline-grid':'none';moldCheck.textContent=show?'- Remove Champer':'+ Champer';if(show && !mp.querySelector('.ve-mold-rate').value)mp.querySelector('.ve-mold-rate').value=document.getElementById('msr-default-mold-rate')?.value||'';if(!show){mp.querySelector('.ve-mold-type').value='';mp.querySelector('.ve-mold-rate').value='';}refreshAddon(row,isSub);});
+    polishCheck.addEventListener('click',()=>{const show=hp.style.display==='none';hp.style.display=show?'inline-grid':'none';polishCheck.textContent=show?'- Remove H. Polish':'+ H. Polish';if(show && !hp.querySelector('.ve-polish-rate').value)hp.querySelector('.ve-polish-rate').value=document.getElementById('msr-default-polish-rate')?.value||'';if(!show)hp.querySelector('.ve-polish-rate').value='';refreshAddon(row,isSub);});
+    mp.querySelector('.ve-remove-addon').onclick=()=>{mp.style.display='none';moldCheck.textContent='+ Champer';mp.querySelector('.ve-mold-type').value='';mp.querySelector('.ve-mold-rate').value='';refreshAddon(row,isSub);};
+    hp.querySelector('.ve-remove-addon').onclick=()=>{hp.style.display='none';polishCheck.textContent='+ H. Polish';hp.querySelector('.ve-polish-rate').value='';refreshAddon(row,isSub);};
     [mp,hp].forEach(panel=>panel.querySelectorAll('input,select').forEach(el=>{
       el.addEventListener('input',()=>refreshAddon(row,isSub));
       el.addEventListener('change',()=>refreshAddon(row,isSub));
@@ -14131,8 +14150,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const areaAmount=sqft*areaRate;
     const a=row.querySelector('.ve-area-amount');
     if(a)a.textContent=areaAmount.toFixed(2);
-    const note=row.querySelector('.ve-rounded-dims');
-    if(note)note.textContent=d.hasH?`Rounded: ${showInches(d.w,d.unit)} × ${showInches(d.h,d.unit)} × Qty ${d.qty} = ${sqft.toFixed(2)} Sq.ft`:`Rounded: ${showInches(d.w,d.unit)} × Qty ${d.qty} = ${rft.toFixed(2)} R.ft`;
     if(typeof window.recalcTotals==='function')window.recalcTotals();
   }
   function refreshAddon(row,isSub){
@@ -14170,25 +14187,72 @@ document.addEventListener('DOMContentLoaded', () => {
       polishRft,polishAmount:polishRft*pr
     };
   }
+  function applyGlobalMeasurementRates(scope){
+    const root=scope||document;
+    const rows=[];
+    if(root.matches?.('.meas-row,.sub-row'))rows.push(root);
+    rows.push(...Array.from(root.querySelectorAll?.('.meas-row,.sub-row')||[]));
+    const material=document.getElementById('msr-default-material-rate')?.value;
+    const mold=document.getElementById('msr-default-mold-rate')?.value;
+    const polish=document.getElementById('msr-default-polish-rate')?.value;
+    rows.forEach(row=>{
+      const rate=row.querySelector('.ve-area-rate');
+      if(rate && material!==undefined && material!=='' && !rate.value){rate.value=material;refreshArea(row,row.classList.contains('sub-row'));}
+      const mr=row.querySelector('.ve-mold-rate');
+      if(mr && mold!==undefined && mold!=='' && !mr.value)mr.value=mold;
+      const pr=row.querySelector('.ve-polish-rate');
+      if(pr && polish!==undefined && polish!=='' && !pr.value)pr.value=polish;
+      refreshAddon(row,row.classList.contains('sub-row'));
+    });
+  }
+  ['msr-default-material-rate','msr-default-mold-rate','msr-default-polish-rate'].forEach(id=>{
+    document.getElementById(id)?.addEventListener('input',()=>{const root=document.getElementById('meas-items');const rows=[...root.querySelectorAll('.meas-row,.sub-row')];rows.forEach(row=>{const isSub=row.classList.contains('sub-row');const material=document.getElementById('msr-default-material-rate')?.value;const mold=document.getElementById('msr-default-mold-rate')?.value;const polish=document.getElementById('msr-default-polish-rate')?.value;if(id==='msr-default-material-rate'&&material!==''){const x=row.querySelector('.ve-area-rate');if(x)x.value=material;}if(id==='msr-default-mold-rate'&&mold!==''){const x=row.querySelector('.ve-mold-rate');if(x)x.value=mold;}if(id==='msr-default-polish-rate'&&polish!==''){const x=row.querySelector('.ve-polish-rate');if(x)x.value=polish;}refreshAddon(row,isSub);});});
+  });
+
   function bindRow(row,isSub,saved){
     installAddon(row,isSub,saved);
-    row.querySelectorAll(isSub?'.sub-w,.sub-h,.sub-qty,.sub-unit-select':'.meas-w,.meas-h,.meas-qty,.meas-unit-select').forEach(x=>{
+    row.querySelectorAll(isSub?'.sub-w,.sub-h,.sub-qty,.sub-unit-select,.ve-area-rate':'.meas-w,.meas-h,.meas-qty,.meas-unit-select,.ve-area-rate').forEach(x=>{
       x.addEventListener('input',()=>refreshAddon(row,isSub));
       x.addEventListener('change',()=>refreshAddon(row,isSub));
     });
   }
+  const unitSelect=document.getElementById('msr-default-unit');
+  const unitStorageKey='ve_measurement_default_unit_v1';
+  const validUnits=['feet','inch','meter','cm'];
+  const readDefaultUnit=()=>validUnits.includes(unitSelect?.value)?unitSelect.value:'feet';
+  try{
+    const savedUnit=localStorage.getItem(unitStorageKey);
+    if(unitSelect && validUnits.includes(savedUnit))unitSelect.value=savedUnit;
+  }catch(e){}
+  unitSelect?.addEventListener('change',()=>{
+    const selected=readDefaultUnit();
+    try{localStorage.setItem(unitStorageKey,selected);}catch(e){}
+    document.querySelectorAll('#meas-items .meas-unit-select, #meas-items .sub-unit-select').forEach(sel=>{
+      sel.value=selected;
+      const row=sel.closest('.meas-row,.sub-row');
+      if(row)refreshAddon(row,row.classList.contains('sub-row'));
+    });
+  });
   window.addMeasurement=function(data){
     oldAddMeasurement.call(this,data);
     const row=document.querySelector('#meas-items .meas-row:last-child');
     if(row){
+      if(!data)row.querySelector('.meas-unit-select').value=readDefaultUnit();
       bindRow(row,false,data);
       row.querySelectorAll('.sub-row').forEach((sub,i)=>bindRow(sub,true,data?.subItems?.[i]));
+      applyGlobalMeasurementRates(row);
+      window.updateMeas?.(row);
     }
   };
   window.addSubMeasurement=function(parent,data){
     oldAddSubMeasurement.call(this,parent,data);
     const row=parent?.querySelector('.sub-row:last-child');
-    if(row)bindRow(row,true,data?.specialWork);
+    if(row){
+      if(!data)row.querySelector('.sub-unit-select').value=parent.querySelector('.meas-unit-select')?.value||readDefaultUnit();
+      bindRow(row,true,data?.specialWork);
+      applyGlobalMeasurementRates(row);
+      window.updateMeas?.(parent);
+    }
   };
   window.updateMeas=function(row){
     oldUpdateMeas.call(this,row);
@@ -14207,13 +14271,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const mp=row.querySelector('.ve-mold-holder .ve-special-panel');
     const hp=row.querySelector('.ve-polish-holder .ve-special-panel');
     if(mp && (sw.moldType||sw.moldRate||sw.moldRft||sw.moldAmount)){
-      mp.style.display='block';
+      mp.style.display='inline-grid';
+      row.querySelector('.ve-enable-mold').textContent='- Remove Champer';
       mp.querySelector('.ve-mold-type').value=sw.moldType||'Champer';
       mp.querySelector('.ve-mold-mode').value=sw.moldMode||'Single';
       mp.querySelector('.ve-mold-rate').value=sw.moldRate??'';
     }
     if(hp && (sw.polishEnabled||sw.polishRate||sw.polishRft||sw.polishAmount)){
-      hp.style.display='block';
+      hp.style.display='inline-grid';
+      row.querySelector('.ve-enable-polish').textContent='- Remove H. Polish';
       hp.querySelector('.ve-polish-mode').value=sw.polishMode||'Single';
       hp.querySelector('.ve-polish-rate').value=sw.polishRate??'';
     }
@@ -14229,6 +14295,13 @@ document.addEventListener('DOMContentLoaded', () => {
         restoreSavedRow(row,it,false);
         row.querySelectorAll('.sub-row').forEach((sub,j)=>restoreSavedRow(sub,it.subItems?.[j],true));
       });
+      const first=[...(rec.items||[]),...(rec.items||[]).flatMap(x=>x.subItems||[])];
+      const firstMaterial=first.find(x=>x.areaRate!==undefined)?.areaRate;
+      const firstMold=first.find(x=>x.specialWork?.moldRate!==undefined)?.specialWork?.moldRate;
+      const firstPolish=first.find(x=>x.specialWork?.polishRate!==undefined)?.specialWork?.polishRate;
+      if(firstMaterial!==undefined)document.getElementById('msr-default-material-rate').value=firstMaterial;
+      if(firstMold!==undefined)document.getElementById('msr-default-mold-rate').value=firstMold;
+      if(firstPolish!==undefined)document.getElementById('msr-default-polish-rate').value=firstPolish;
       window.recalcTotals?.();
     };
   }
