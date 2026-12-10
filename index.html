@@ -1543,6 +1543,14 @@ table td{border-color:#2b4058!important}
 
   </div>
 
+  <div class="mb-3 p-2 border rounded bg-gray-50" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <label for="msr-entry-mode" class="font-semibold">Measurement Type</label>
+    <select id="msr-entry-mode" class="p-2 border rounded" style="min-width:150px">
+      <option value="marble">Marble</option>
+      <option value="normal">Normal</option>
+    </select>
+    <span id="msr-entry-mode-help" class="text-sm text-gray-600">Marble चे सध्याचे Measurement फील्ड.</span>
+  </div>
   <div id="meas-items" class="space-y-3"></div>
 
   <div class="mt-2 flex flex-wrap items-center gap-2">
@@ -14206,7 +14214,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
   ['msr-default-material-rate','msr-default-mold-rate','msr-default-polish-rate'].forEach(id=>{
-    document.getElementById(id)?.addEventListener('input',()=>{const root=document.getElementById('meas-items');const rows=[...root.querySelectorAll('.meas-row,.sub-row')];rows.forEach(row=>{const isSub=row.classList.contains('sub-row');const material=document.getElementById('msr-default-material-rate')?.value;const mold=document.getElementById('msr-default-mold-rate')?.value;const polish=document.getElementById('msr-default-polish-rate')?.value;if(id==='msr-default-material-rate'&&material!==''){const x=row.querySelector('.ve-area-rate');if(x)x.value=material;}if(id==='msr-default-mold-rate'&&mold!==''){const x=row.querySelector('.ve-mold-rate');if(x)x.value=mold;}if(id==='msr-default-polish-rate'&&polish!==''){const x=row.querySelector('.ve-polish-rate');if(x)x.value=polish;}refreshAddon(row,isSub);});});
+    document.getElementById(id)?.addEventListener('input',()=>{const root=document.getElementById('meas-items');const rows=[...root.querySelectorAll('.meas-row,.sub-row')];rows.forEach(row=>{if(row.classList.contains('ve-normal-row')){const material=document.getElementById('msr-default-material-rate')?.value;if(id==='msr-default-material-rate'&&material!==''){const rate=row.querySelector('.ve-area-rate');if(rate)rate.value=material;}window.veRefreshNormalRow?.(row);return;}const isSub=row.classList.contains('sub-row');const material=document.getElementById('msr-default-material-rate')?.value;const mold=document.getElementById('msr-default-mold-rate')?.value;const polish=document.getElementById('msr-default-polish-rate')?.value;if(id==='msr-default-material-rate'&&material!==''){const x=row.querySelector('.ve-area-rate');if(x)x.value=material;}if(id==='msr-default-mold-rate'&&mold!==''){const x=row.querySelector('.ve-mold-rate');if(x)x.value=mold;}if(id==='msr-default-polish-rate'&&polish!==''){const x=row.querySelector('.ve-polish-rate');if(x)x.value=polish;}refreshAddon(row,isSub);});});
   });
 
   function bindRow(row,isSub,saved){
@@ -14230,7 +14238,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('#meas-items .meas-unit-select, #meas-items .sub-unit-select').forEach(sel=>{
       sel.value=selected;
       const row=sel.closest('.meas-row,.sub-row');
-      if(row)refreshAddon(row,row.classList.contains('sub-row'));
+      if(row?.classList.contains('ve-normal-row'))window.veRefreshNormalRow?.(row);
+      else if(row)refreshAddon(row,row.classList.contains('sub-row'));
     });
   });
   window.addMeasurement=function(data){
@@ -14291,7 +14300,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const rec=(DATA?.measurements||[]).find(x=>String(x.id)===String(id));
       if(!rec)return;
       document.querySelectorAll('#meas-items .meas-row').forEach((row,i)=>{
-        const it=rec.items?.[i]; if(!it)return;
+        const it=rec.items?.[i]; if(!it || row.classList.contains('ve-normal-row'))return;
         restoreSavedRow(row,it,false);
         row.querySelectorAll('.sub-row').forEach((sub,j)=>restoreSavedRow(sub,it.subItems?.[j],true));
       });
@@ -14330,7 +14339,8 @@ document.addEventListener('DOMContentLoaded', () => {
   window.saveMeasurements=async function(){
     const client=document.getElementById('msr-client')?.value?.trim()||'';
     if(!client){alert('Enter Customer / Site Name');return;}
-    const rows=Array.from(document.querySelectorAll('#meas-items .meas-row'));
+    const selectedMode=document.getElementById('msr-entry-mode')?.value||'marble';
+    const rows=Array.from(document.querySelectorAll('#meas-items .meas-row')).filter(row=>selectedMode==='normal'?row.classList.contains('ve-normal-row'):!row.classList.contains('ve-normal-row'));
     if(!rows.length){alert('Add at least one measurement row');return;}
     const saveBtn=Array.from(document.querySelectorAll('#meas button')).find(b=>b.getAttribute('onclick')==='saveMeasurements()');
     if(saveBtn){saveBtn.disabled=true;saveBtn.textContent='Saving to Cloud...';}
@@ -14343,7 +14353,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const material=document.getElementById('msr-material')?.value||'';
       const date=document.getElementById('msr-date')?.value||localDateISO();
       const items=rows.map(row=>{
-        const x=rowData(row,false);
+        const isNormal=row.classList.contains('ve-normal-row');
+        const rawW=window.parseMeasureInput(row.querySelector('.meas-w')?.value||'');
+        const rawH=window.parseMeasureInput(row.querySelector('.meas-h')?.value||'');
+        const rawUnit=row.querySelector('.meas-unit-select')?.value||'feet';
+        const rawQty=Math.max(1,Number(row.querySelector('.meas-qty')?.value)||1);
+        const exactNormalMeasure=window.convertToFeet(rawW,rawUnit)*window.convertToFeet(rawH,rawUnit)*rawQty;
+        const x=isNormal?{w:rawW,h:rawH,unit:rawUnit,qty:rawQty,hasH:true,measure:exactNormalMeasure}:rowData(row,false);
         const subs=Array.from(row.querySelectorAll('.sub-row')).map(sub=>{
           const sd=rowData(sub,true);
           const d=window.calcSubMeasurement(sub)||{};
@@ -14356,13 +14372,14 @@ document.addEventListener('DOMContentLoaded', () => {
           return d;
         });
         const item={name:row.querySelector('.meas-name')?.value||'Item',w:window.parseMeasureInput(row.querySelector('.meas-w')?.value||''),h:window.parseMeasureInput(row.querySelector('.meas-h')?.value||''),qty:x.qty,result:+x.measure.toFixed(2),unit:x.hasH?'Sq.ft':'R.ft',unitType:x.unit,subItems:subs};
+        if(isNormal)item.mode='normal';
         item.areaRate=n(row.querySelector('.ve-area-rate')?.value);
-        item.areaAmount=n(row.querySelector('.ve-area-amount')?.textContent);
+        item.areaAmount=isNormal?+(exactNormalMeasure*n(row.querySelector('.ve-area-rate')?.value||0)).toFixed(2):n(row.querySelector('.ve-area-amount')?.textContent);
         item.linearRate=0;item.linearAmount=0;item.specialWork=readAddon(row);
         return item;
       });
       const idx=(DATA.measurements||[]).findIndex(r=>String(r.id)===String(id));
-      const rec={id,client,contact,material,date,items};
+      const rec={id,client,contact,material,date,measurementMode:selectedMode,items};
       if(idx>=0)DATA.measurements[idx]=rec;else DATA.measurements.push(rec);
       localStorage.setItem(KEY,JSON.stringify(DATA));
       renderMeasurementsList();
@@ -14449,5 +14466,82 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 })();
 </script>
+<script id="ve-measurement-normal-mode">
+(function(){
+  const mode=document.getElementById('msr-entry-mode');
+  const help=document.getElementById('msr-entry-mode-help');
+  const oldAdd=window.addMeasurement, oldLoad=window.loadMeasurement, oldRender=window.renderMeasurementsList;
+  const el=id=>document.getElementById(id), n=v=>Math.max(0,Number(v)||0);
+  function unitToFeet(value,unit){return window.convertToFeet(window.parseMeasureInput(value),unit);}
+  function refreshNormal(row){
+    const w=unitToFeet(row.querySelector('.meas-w').value,row.querySelector('.meas-unit-select').value);
+    const h=unitToFeet(row.querySelector('.meas-h').value,row.querySelector('.meas-unit-select').value);
+    const q=Math.max(1,Number(row.querySelector('.meas-qty').value)||1), sqft=w*h*q, rate=n(row.querySelector('.ve-area-rate').value);
+    row.querySelector('.meas-area').textContent=sqft.toFixed(2);
+    row.querySelector('.ve-normal-amount').textContent=(sqft*rate).toFixed(2);
+    recalcNormalTotals();
+  }
+  function recalcNormalTotals(){
+    let rft=0,sqft=0,amount=0;
+    document.querySelectorAll('#meas-items .meas-row').forEach(row=>{
+      const w=unitToFeet(row.querySelector('.meas-w')?.value||0,row.querySelector('.meas-unit-select')?.value||'feet');
+      const h=unitToFeet(row.querySelector('.meas-h')?.value||0,row.querySelector('.meas-unit-select')?.value||'feet');
+      const q=Math.max(1,Number(row.querySelector('.meas-qty')?.value)||1);
+      if(row.classList.contains('ve-normal-row')){const a=w*h*q;sqft+=a;amount+=a*n(row.querySelector('.ve-area-rate')?.value);}
+      else if(h)sqft+=w*h*q;else rft+=w*q;
+    });
+    if(el('meas-total'))el('meas-total').textContent=`Tot. R.ft: ${rft.toFixed(2)} | Tot. Sq.ft: ${sqft.toFixed(2)} | Normal Amount: ₹${amount.toFixed(2)}`;
+  }
+  function addNormalMeasurement(data){
+    const row=document.createElement('div');row.className='p-3 border rounded bg-white meas-row ve-normal-row';row.style.overflowX='auto';
+    row.innerHTML=`<div style="display:grid;grid-template-columns:minmax(150px,1.3fr) repeat(5,minmax(90px,1fr)) minmax(140px,1fr) auto;gap:8px;align-items:end;min-width:850px">
+      <label style="font-size:13px;font-weight:600">Item Name<input class="meas-name p-2 border rounded w-full" placeholder="Item Name" style="display:block;width:100%;margin-top:4px"></label>
+      <label style="font-size:13px;font-weight:600">Length<input class="meas-w p-2 border rounded" type="text" placeholder="Length" style="display:block;width:100%;margin-top:4px"></label>
+      <label style="font-size:13px;font-weight:600">Width<input class="meas-h p-2 border rounded" type="text" placeholder="Width" style="display:block;width:100%;margin-top:4px"></label>
+      <label style="font-size:13px;font-weight:600">Qty<input class="meas-qty p-2 border rounded" type="number" min="1" value="1" style="display:block;width:100%;margin-top:4px"></label>
+      <label style="font-size:13px;font-weight:600">Unit<select class="meas-unit-select p-2 border rounded" style="display:block;width:100%;margin-top:4px"><option value="feet">Feet</option><option value="inch">Inch</option><option value="cm">Centimeter</option><option value="meter">Meter</option></select></label>
+      <label style="font-size:13px;font-weight:600">Rate ₹/Sq.ft<input class="ve-area-rate p-2 border rounded" type="number" min="0" step="0.01" placeholder="Rate" style="display:block;width:100%;margin-top:4px"></label>
+      <div style="font-size:13px;white-space:nowrap">Sq.ft: <b class="meas-area">0.00</b><br>Amount ₹<b class="ve-normal-amount">0.00</b></div>
+      <button class="smallbtn" type="button">Remove</button></div>`;
+    row.querySelector('button').onclick=()=>{row.remove();recalcNormalTotals();};
+    if(data){row.querySelector('.meas-name').value=data.name||'';row.querySelector('.meas-w').value=data.w??'';row.querySelector('.meas-h').value=data.h??'';row.querySelector('.meas-qty').value=data.qty||1;row.querySelector('.meas-unit-select').value=data.unitType||'feet';row.querySelector('.ve-area-rate').value=data.areaRate??'';}
+    else if(el('msr-default-material-rate'))row.querySelector('.ve-area-rate').value=el('msr-default-material-rate').value||'';
+    el('meas-items').appendChild(row);
+    row.querySelectorAll('input,select').forEach(x=>{x.addEventListener('input',()=>refreshNormal(row));x.addEventListener('change',()=>refreshNormal(row));});
+    refreshNormal(row);return row;
+  }
+  window.veRefreshNormalRow=refreshNormal;
+  function updateMode(){
+    const selected=mode?.value||'marble';
+    document.querySelectorAll('#meas-items .meas-row').forEach(row=>{const normal=row.classList.contains('ve-normal-row');row.style.display=(selected==='normal')===normal?'':'none';});
+    if(help)help.textContent=selected==='normal'?'Normal: Length × Width × Qty = Sq.ft; Sq.ft × Rate = Amount.':'Marble चे सध्याचे Measurement फील्ड आणि Calculation.';
+    if(selected==='normal')recalcNormalTotals();else window.recalcTotals?.();
+  }
+  window.addMeasurement=function(data){if(data?.mode==='normal')return addNormalMeasurement(data);if(!data&&mode?.value==='normal')return addNormalMeasurement();const r=oldAdd.call(this,data);updateMode();return r;};
+  const oldUpdate=window.updateMeas;
+  window.updateMeas=function(row){if(row?.classList.contains('ve-normal-row'))return refreshNormal(row);return oldUpdate?.call(this,row);};
+  const oldRecalc=window.recalcTotals;
+  window.recalcTotals=function(){oldRecalc?.call(this);if(mode?.value==='normal')recalcNormalTotals();};
+  mode?.addEventListener('change',updateMode);
+  const addBtn=[...document.querySelectorAll('#meas button')].find(b=>b.getAttribute('onclick')==='addMeasurement()');if(addBtn)addBtn.textContent='+ Add Item';
+  if(typeof oldLoad==='function')window.loadMeasurement=function(id){oldLoad.call(this,id);const rec=(DATA.measurements||[]).find(x=>String(x.id)===String(id));if(mode)mode.value=rec?.measurementMode||((rec?.items||[]).some(x=>x.mode==='normal')?'normal':'marble');updateMode();};
+  if(typeof oldRender==='function')window.renderMeasurementsList=function(){oldRender.call(this);document.querySelectorAll('#saved-meas .p-3').forEach(card=>{const id=card.querySelector('b')?.textContent?.trim(),rec=(DATA.measurements||[]).find(x=>String(x.id)===String(id));if(!rec)return;(rec.items||[]).filter(x=>x.mode==='normal').forEach(item=>{const rate=n(item.areaRate),amount=n(item.areaAmount||Number(item.result||0)*rate),marker=[...card.querySelectorAll('b')].find(b=>b.textContent.trim()===`${item.name||'Item'}:`);if(marker)marker.parentElement.insertAdjacentHTML('beforeend',`<div style="color:#334155">Rate: ₹${rate.toFixed(2)}/Sq.ft | Amount: ₹${amount.toFixed(2)}</div>`);});});};
+  const oldPDF=window.downloadMeasurementPDF;
+  window.downloadMeasurementPDF=function(id){
+    const rec=(DATA.measurements||[]).find(x=>String(x.id)===String(id));if(!rec||rec.measurementMode!=='normal')return oldPDF.call(this,id);if(!window.jspdf?.jsPDF)return alert('jsPDF library not loaded.');
+    const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'p',unit:'mm',format:'a4'}),pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight();let y=18,totalSqft=0,totalAmount=0;
+    const space=()=>{if(y>ph-25){doc.addPage();y=18;}};
+    doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text('VAIBHAV ENTERPRISES',pw/2,y,{align:'center'});y+=9;doc.setFontSize(11);doc.text('Normal Measurement Report',pw/2,y,{align:'center'});y+=10;
+    doc.setFont('helvetica','normal');doc.text(`Measurement ID: ${rec.id}`,14,y);y+=7;doc.text(`Site Name: ${rec.client||''}`,14,y);y+=7;if(rec.material){doc.text(`Material: ${rec.material}`,14,y);y+=7;}doc.text(`Date: ${rec.date||''}`,14,y);y+=10;
+    doc.setFont('helvetica','bold');doc.text('Item',14,y);doc.text('L × W × Qty',78,y);doc.text('Sq.ft',137,y);doc.text('Rate',157,y);doc.text('Amount',pw-14,y,{align:'right'});y+=3;doc.line(14,y,pw-14,y);y+=7;
+    (rec.items||[]).filter(x=>x.mode==='normal').forEach(it=>{const u=it.unitType||'feet',w=unitToFeet(it.w,u),h=unitToFeet(it.h,u),q=Number(it.qty)||1,sq=w*h*q,rate=n(it.areaRate),amt=n(it.areaAmount||sq*rate);totalSqft+=sq;totalAmount+=amt;space();doc.setFont('helvetica','normal');const name=doc.splitTextToSize(String(it.name||'Item'),58);doc.text(name,14,y);doc.text(`${it.w} ${u} × ${it.h} ${u} × ${q}`,78,y);doc.text(sq.toFixed(2),137,y);doc.text(rate.toFixed(2),157,y);doc.text(amt.toFixed(2),pw-14,y,{align:'right'});y+=Math.max(7,name.length*5);});
+    y+=3;space();doc.line(14,y,pw-14,y);y+=8;doc.setFont('helvetica','bold');doc.text(`Total Sq.ft: ${totalSqft.toFixed(2)}`,14,y);y+=7;doc.text(`Total Amount: Rs. ${totalAmount.toFixed(2)}`,14,y);y+=12;doc.text('For Vaibhav Enterprises',pw-14,y,{align:'right'});const safe=(rec.client||'Measurement').replace(/[^\w\s-]/g,'').replace(/\s+/g,'_');doc.save(`${rec.id}_${safe}_Normal.pdf`);
+  };
+  const oldShare=window.shareMeasurement;
+  window.shareMeasurement=async function(id){const rec=(DATA.measurements||[]).find(x=>String(x.id)===String(id));if(!rec||rec.measurementMode!=='normal')return oldShare.call(this,id);let msg=`Site Name: ${rec.client||''}\nMeasurement: Normal\nDate: ${rec.date||''}\n\n`,sqft=0,amount=0;(rec.items||[]).filter(x=>x.mode==='normal').forEach((it,i)=>{const u=it.unitType||'feet',a=unitToFeet(it.w,u)*unitToFeet(it.h,u)*(Number(it.qty)||1),r=n(it.areaRate),v=n(it.areaAmount||a*r);sqft+=a;amount+=v;msg+=`${i+1}. ${it.name||'Item'}: ${it.w} ${u} × ${it.h} ${u} × Qty ${it.qty||1} = ${a.toFixed(2)} Sq.ft\nRate: ₹${r.toFixed(2)} | Amount: ₹${v.toFixed(2)}\n\n`;});msg+=`Total Sq.ft: ${sqft.toFixed(2)}\nTotal Amount: ₹${amount.toFixed(2)}\n\nThank You\nFor Vaibhav Enterprises`;try{if(navigator.share){await navigator.share({title:'Normal Measurement',text:msg});return;}}catch(e){}window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank');};
+  updateMode();
+})();
+</script>
+
 </body>
 </html>
