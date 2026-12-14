@@ -1144,7 +1144,7 @@ table td{border-color:#2b4058!important}
             <p>Paid Payment</p>
             <h3 id="total-paid-amount">₹ 0</h3>
         </div>
-        <div id="total-paid-card" class="card-summary bg-green-600">
+        <div id="total-profit-card" class="card-summary bg-green-600">
   <p>All Profit</p>
   <h3 id="total-profit-amount">₹ 0</h3>
   
@@ -1922,6 +1922,7 @@ table td{border-color:#2b4058!important}
     </select>
   </div>
 </div>
+<div id="pp-invoice-preview" class="p-3 mb-2 border rounded bg-gray-800 text-sm" style="display:none"></div>
 
 
   <div class="mb-2">
@@ -1936,12 +1937,23 @@ table td{border-color:#2b4058!important}
 
   <div class="grid grid-cols-2 gap-2 mb-2">
     <div>
-      <label class="muted">Name</label>
-      <input id="pp-name" placeholder="labor/Contractor/Marchant Name" class="p-2 border rounded w-full">
+      <label class="muted">Party Type</label>
+      <select id="pp-party-type" class="p-2 border rounded w-full">
+        <option value="Merchant">Merchant</option><option value="Contractor">Contractor</option><option value="Labor">Labor</option><option value="Other">Other</option>
+      </select>
     </div>
     <div>
-      <label class="muted">Labor / Contractort </label>
-      <input id="pp-labor" placeholder="Work by" class="p-2 border rounded w-full">
+      <label class="muted">Name</label>
+      <input id="pp-name" placeholder="Merchant / Contractor / Labor Name" class="p-2 border rounded w-full">
+    </div>
+    <div>
+      <label class="muted">Contact Number</label>
+      <input id="pp-contact" type="tel" placeholder="Contact Number" class="p-2 border rounded w-full">
+    </div>
+    <div>
+      <label class="muted">Expenses Category / Contractor Type</label>
+      <input id="pp-labor" list="pp-category-options" placeholder="Electrical Contractor / RCC Contractor / Labor" class="p-2 border rounded w-full">
+      <datalist id="pp-category-options"></datalist>
     </div>
   </div>
 
@@ -1956,6 +1968,18 @@ table td{border-color:#2b4058!important}
 </button>
   <h4 class="mt-4 font-semibold">Saved Paid Payments</h4>
   <div id="saved-paid" class="mt-2 space-y-2 hidden"></div>
+  <div class="mt-5 border-t pt-3">
+    <h3 class="font-bold">Merchant / Contractor / Labor Balance Report</h3>
+    <button class="smallbtn mt-2" onclick="exportVendorPaymentReportPDF()">📄 Export Selected Merchant Report PDF</button>
+    <div class="grid grid-cols-2 gap-2 mt-2">
+      <input id="pp-report-name" class="p-2 border rounded w-full" placeholder="Search Name" oninput="renderVendorPaymentReport()">
+      <input id="pp-report-contact" class="p-2 border rounded w-full" placeholder="Search Contact" oninput="renderVendorPaymentReport()">
+      <select id="pp-report-invoice" class="p-2 border rounded w-full col-span-2" onchange="renderVendorPaymentReport()">
+        <option value="">Select Invoice No. (Required)</option>
+      </select>
+    </div>
+    <div id="pp-vendor-report" class="mt-3 space-y-2"></div>
+  </div>
   <input type="hidden" id="pp-id">
 </div>
 
@@ -2271,7 +2295,8 @@ function saveCompanyData(company) {
 function loadCompanyData() {
   try {
     const data = localStorage.getItem("APP_COMPANY_DATA");
-    if (data) DATA.company = JSON.parse(data);
+    if (!DATA.company && data) DATA.company = JSON.parse(data);
+    if (DATA.company) localStorage.setItem("APP_COMPANY_DATA", JSON.stringify(DATA.company));
   } catch (e) {
     console.warn("Company data load error", e);
   }
@@ -2368,21 +2393,33 @@ function val(id){ return (document.getElementById(id)?.value || "").trim(); }
 
 function applyCompanyToUI(){
   if(!DATA.company) return;
-  const {name,contact,website,regNo,address} = DATA.company;
+  const c=DATA.company;
+  const pairs=[['Vaibhav Enterprises',c.name],['9049764945',c.contact],['www.vaibhaventerprises.info',c.website],['MH-26-0106699',c.regNo],['Kolhapur',c.address]];
   try{
-    let html=document.body.innerHTML;
-    if(name) html=html.replace(/Vaibhav Enterprises/g,name);
-    if(contact) html=html.replace(/9049764945/g,contact);
-    if(website) html=html.replace(/www.vaibhaventerprises.info/g,website);
-    if(regNo) html=html.replace(/MH-26-0106699/g,regNo);
-    if(address) html=html.replace(/Kolhapur/g,address);
-    document.body.innerHTML=html;
+    // Update existing text/attributes without replacing body.innerHTML (keeps app event handlers alive).
+    const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+    const nodes=[]; while(walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node=>{
+      if(node.parentElement && /^(SCRIPT|STYLE)$/.test(node.parentElement.tagName)) return;
+      let value=node.nodeValue;
+      pairs.forEach(([from,to])=>{if(to)value=value.split(from).join(String(to));});
+      if(value!==node.nodeValue)node.nodeValue=value;
+    });
+    document.body.querySelectorAll('*').forEach(node=>{
+      ['placeholder','title','aria-label'].forEach(attr=>{
+        const value=node.getAttribute(attr); if(!value)return;
+        let next=value; pairs.forEach(([from,to])=>{if(to)next=next.split(from).join(String(to));});
+        if(next!==value)node.setAttribute(attr,next);
+      });
+    });
   }catch(e){console.warn("applyCompanyToUI skip",e);}
 }
 
 
 
+window.__veAuthManaged = true;
 function initCompanyRegistration(){
+  if (window.__veAuthManaged && !window.__veAuthReady) return;
   loadCompanyData();
   
   if(DATA.company && DATA.company.activated){
@@ -2392,7 +2429,8 @@ function initCompanyRegistration(){
   openCompanyModal(DATA.company || {});
 }
 
-initCompanyRegistration();
+window.veRunCompanySetup = initCompanyRegistration;
+if (!window.__veAuthManaged) initCompanyRegistration();
 
 
 
@@ -2839,36 +2877,39 @@ function getReceivedTotal(payments) {
     return payments.reduce((sum, pay) => sum + (parseFloat(pay.received) || 0), 0);
 }
 
-function getPaidPaymentsTotal(paidPayments) {
-    return paidPayments.reduce((sum, pp) => sum + (parseFloat(pp.amount) || 0), 0);
+function getInvoiceAliases(invoiceId) {
+  const inv = (DATA.invoices || []).find(i =>
+    [i.id, i.invoiceNo, i.invoice, i.invoiceId].some(v => String(v || '').trim() === String(invoiceId || '').trim())
+  );
+  const aliases = new Set([String(invoiceId || '').trim()]);
+  if (inv) [inv.id, inv.invoiceNo, inv.invoice, inv.invoiceId].forEach(v => { if (v != null && String(v).trim()) aliases.add(String(v).trim()); });
+  return aliases;
+}
+
+function recordMatchesInvoice(record, invoiceId) {
+  if (!record || !invoiceId) return false;
+  const aliases = getInvoiceAliases(invoiceId);
+  return [record.invoiceNo, record.invoiceId, record.invoice, record.id]
+    .some(v => v != null && aliases.has(String(v).trim()));
 }
 
 function updateHomeSummary(invoiceId = "") {
-
   let invoices = DATA.invoices || [];
   let expenses = DATA.expenses || [];
   let payments = DATA.payments || [];
-  let paidPayments = DATA.paidPayments || [];
 
-  // 🔹 If specific invoice selected → filter data
   if (invoiceId && invoiceId !== "ALL") {
-
-    invoices = invoices.filter(i =>
-      i.invoiceNo === invoiceId ||
-      i.id === invoiceId ||
-      i.invoice === invoiceId ||
-      i.invoiceId === invoiceId
-    );
-
-    expenses = expenses.filter(e => e.invoiceNo === invoiceId);
-    payments = payments.filter(p => p.invoiceNo === invoiceId);
-    paidPayments = paidPayments.filter(pp => pp.invoiceNo === invoiceId);
+    const aliases = getInvoiceAliases(invoiceId);
+    invoices = invoices.filter(i => [i.id, i.invoiceNo, i.invoice, i.invoiceId].some(v => v != null && aliases.has(String(v).trim())));
+    expenses = expenses.filter(e => recordMatchesInvoice(e, invoiceId));
+    payments = payments.filter(p => recordMatchesInvoice(p, invoiceId));
   }
 
   const invoiceTotal = getInvoiceTotal(invoices);
   const expenseTotal = getExpenseTotal(expenses);
   const receivedTotal = getReceivedTotal(payments);
-  const paidPaymentTotal = getPaidPaymentsTotal(paidPayments);
+  // Expenses मधील Amount हीच Paid Amount आहे.
+  const paidPaymentTotal = expenseTotal;
   const profitTotal = invoiceTotal - expenseTotal;
 
   el('total-invoice-amount').textContent = "₹ " + invoiceTotal.toFixed(2);
@@ -6884,7 +6925,7 @@ function renderExpensesList(invoiceNo = "") {
   el('expenses-table-wrap')?.classList.remove('hidden');
 
   (DATA.expenses || [])
-    .filter(e => e.invoiceNo === invoiceNo)   // ✅ MAIN FIX
+    .filter(e => recordMatchesInvoice(e, invoiceNo))   // Invoice ID / Invoice No compatible filter
     .sort((a, b) => b.date.localeCompare(a.date))
     .forEach(e => {
       const tr = document.createElement('tr');
@@ -9666,42 +9707,17 @@ function sharePayment(invNo) {
 document.getElementById("pp-order-id").addEventListener("change", function () {
   const orderId = this.value.trim();
   if (!orderId) return;
-
   const ord = (DATA.orders || []).find(o => o.id === orderId);
   if (!ord) return alert("Order not found for " + orderId);
-
-  // ✅ Name Field → Merchant Name + Contact + Date
-  const ordDate = ord.date ? ord.date.split("-").reverse().join("-") : "";
-  const nameDisplay = `${ord.merchantName || "N/A"} - ${ord.merchantContact || "N/A"} - ${ordDate}`;
-  el("pp-name").value = nameDisplay;
-
-  // ✅ Labor / Contractor → Category
+  el("pp-name").value = ord.merchantName || "";
+  el("pp-contact").value = ord.merchantContact || "";
   el("pp-labor").value = ord.category || "";
-
-  // ✅ Paid Amount → Total of Order Items
-  const totalAmt = (ord.items || []).reduce((sum, it) => sum + (parseFloat(it.amount) || 0), 0);
-
-  // जर payment row नसेल, तर एक add करा
-  if (!document.querySelector("#pp-rows .pp-row")) {
-    addPaidRow();
-  }
-
-  // आता पहिला row पकडून त्यात मूल्य भरा
+  el("pp-party-type").value = "Merchant";
+  // Bill amount is shown in report; enter only the actual amount paid here.
+  if (!document.querySelector("#pp-rows .pp-row")) addPaidRow();
   const firstRow = document.querySelector("#pp-rows .pp-row");
-  if (firstRow) {
-    const amtInput = firstRow.querySelector(".pp-amount");
-    const noteInput = firstRow.querySelector(".pp-note");
-
-    if (amtInput) amtInput.value = totalAmt.toFixed(2);
-
-    // ✅ Purpose / Note → Items + Qty
-    const itemNotes = (ord.items || [])
-      .map(it => `${it.part || it.name || "Item"} ${it.qty || 0} ${it.unit || ""}`)
-      .join(", ");
-    if (noteInput) noteInput.value = itemNotes;
-  }
+  if (firstRow && !firstRow.querySelector(".pp-note").value) firstRow.querySelector(".pp-note").value = "Advance";
 });
-
 
 
 function addPaidRow(data = {}) {
@@ -9718,7 +9734,7 @@ function addPaidRow(data = {}) {
             <option value="HDFC Bank">HDFC Bank</option>
             <option value="Cash">Cash</option>
         </select>
-        <input type="text" class="pp-note w-full col-span-2" placeholder="Purpose / Note" value="${data.note || ''}">
+        <input type="text" class="pp-note w-full col-span-2" placeholder="Advance / Final Payment / Note" value="${data.note || 'Advance'}">
         <button class="smallbtn bg-red-500 col-span-1" onclick="this.closest('.pp-row').remove()">✕</button>
     `;
 
@@ -9729,29 +9745,41 @@ function addPaidRow(data = {}) {
 }
 
 function handleInvoiceSelectInPaid(invNo) {
-
-    const inv = DATA.invoices.find(i => i.id === invNo);
+    const preview = el('pp-invoice-preview');
+    const inv = (DATA.invoices || []).find(i => i.id === invNo || i.invoiceNo === invNo || i.invoice === invNo);
     el('pp-client').value = inv?.client || '';
     el('pp-work').value = inv?.work || '';
 
-    // ✅ NEW ADD — Order ID dropdown filter
     const orderSelect = el('pp-order-id');
     orderSelect.innerHTML = '<option value="">-- Select Order ID --</option>';
-
-    if (!invNo) return;
-
-    (DATA.orders || [])
-      .filter(o => o.invoiceId === invNo)
-      .forEach(o => {
-          const opt = document.createElement('option');
-          opt.value = o.id;
-          opt.textContent = o.id;
-          orderSelect.appendChild(opt);
+    if (invNo) {
+      (DATA.orders || []).filter(o => (o.invoiceId || o.invoiceNo) === invNo).forEach(o => {
+        const opt = document.createElement('option');
+        opt.value = o.id;
+        opt.textContent = `${o.id} - ${o.merchantName || o.name || 'Order'}`;
+        orderSelect.appendChild(opt);
       });
+    }
 
-    // ✅ Saved Payments re-render करा
+    if (!invNo) {
+      if (preview) { preview.style.display = 'none'; preview.innerHTML = ''; }
+      renderPaidPayments();
+      return;
+    }
+
+    // Invoice निवडताच Saved Paid Payments / Expenses विभाग आपोआप उघडा.
+    el('saved-paid')?.classList.remove('hidden');
+
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    const items = inv?.items || inv?.products || [];
+    const total = Number(inv?.total || inv?.grandTotal || inv?.amount || 0);
+    if (preview) {
+      preview.style.display = 'block';
+      preview.innerHTML = `<div class="font-bold text-yellow-300 mb-1">Selected Invoice: ${esc(invNo)}</div><div>Client: ${esc(inv?.client || '—')} | Work: ${esc(inv?.work || '—')}</div>${items.length ? `<div class="font-semibold mt-2">Invoice Material / Items</div><ul class="list-disc list-inside">${items.map(it => `<li>${esc(it.name || it.item || it.description || 'Item')} — Qty: ${esc(it.qty || it.quantity || '—')} ${esc(it.unit || '')} | ₹${money(it.amount || it.total || 0)}</li>`).join('')}</ul>` : ''}${total ? `<div class="font-semibold mt-1">Invoice Total: ₹${money(total)}</div>` : ''}`;
+    }
     renderPaidPayments();
 }
+
 
 
 function savePaidPayment() {
@@ -9761,78 +9789,60 @@ function savePaidPayment() {
     const work = el('pp-work').value.trim();
     const name = el('pp-name').value.trim();
     const labor = el('pp-labor').value.trim();
+    const partyType = el('pp-party-type')?.value || 'Other';
+    const contact = el('pp-contact')?.value.trim() || '';
 
     if (!invNo && !orderId) return alert("Please select Invoice No. or Order ID.");
-    if (!name && !labor) return alert("Enter Name or Labor/Contractor.");
+    if (!name) return alert("Enter Merchant / Contractor / Labor Name.");
 
     const newEntries = [];
     document.querySelectorAll('#pp-rows .pp-row').forEach(r => {
-    const date = r.querySelector('.pp-date').value || new Date().toISOString().split('T')[0];
-    const amount = parseFloat(r.querySelector('.pp-amount').value) || 0;
-    const note = r.querySelector('.pp-note').value || '';
-    const bank = r.querySelector('.pp-bank').value || '';
-
-    if (amount > 0 || note) {
-        newEntries.push({ date, amount, note, bank });
-    }
-});
-
-    if (newEntries.length === 0) return alert('Add at least one payment entry (Amount > 0)');
-    
-    // 💡 दुरुस्ती: जुने रेकॉर्ड डिलिट करण्याची अट
-    if (orderId && orderId !== 'N/A' && orderId !== '') {
-        // केस 1: Order ID असेल, तर फक्त Order ID आणि Invoice नुसार डिलिट करा. (तुमचा जुना नियम)
-        DATA.paidPayments = DATA.paidPayments.filter(pp => !(pp.invoiceNo === invNo && pp.orderId === orderId));
-    } else {
-        // केस 2: Order ID नसेल (मॅन्युअल एंट्री), तर Invoice No. आणि Name/Labor नुसार डिलिट करा.
-        // यामुळे Rohan ची एंट्री Santosh च्या एंट्रीने रिप्लेस होणार नाही.
-        DATA.paidPayments = DATA.paidPayments.filter(pp => !(
-            pp.invoiceNo === invNo && 
-            (!pp.orderId || pp.orderId === 'N/A') && 
-            pp.name === name && 
-            pp.labor === labor
-        ));
-    }
-
-    // ID जनरेशन आणि रेकॉर्ड पुशिंग (तुमचे कालचे दुरुस्त केलेले कोड)
-    newEntries.forEach(en => {
-        DATA.counters.pp = (DATA.counters.pp || 0) + 1;
-        const id = 'PP-' + String(DATA.counters.pp).padStart(6, '0'); 
-        
-        const record = { 
-            id: id,
-            invoiceNo: invNo, 
-            orderId: orderId || 'N/A', // ऑर्डर ID नसेल तर 'N/A' सेट करा
-            client, 
-            work, 
-            name, 
-            labor,
-            date: en.date, 
-            amount: en.amount.toFixed(2), 
-            note: en.note,
-            bank: en.bank   // ✅ IMPORTANT 
-        };
-        DATA.paidPayments.push(record);
+      const date = r.querySelector('.pp-date').value || new Date().toISOString().slice(0,10);
+      const amount = parseFloat(r.querySelector('.pp-amount').value) || 0;
+      const note = r.querySelector('.pp-note').value || '';
+      const bank = r.querySelector('.pp-bank').value || 'Cash';
+      if (amount > 0) newEntries.push({date, amount, note, bank});
     });
+    if (!newEntries.length) return alert('प्रत्यक्ष दिलेली Payment रक्कम भरा.');
+
+    // Every save appends new dated entries. Existing history is never replaced.
+    let addedCount = 0;
+    newEntries.forEach(en => {
+      const duplicate = (DATA.paidPayments || []).some(pp =>
+        pp.invoiceNo === (invNo || 'N/A') && pp.orderId === (orderId || 'N/A') &&
+        String(pp.name||'') === name && String(pp.labor||'') === labor &&
+        String(pp.date||'') === en.date && Number(pp.amount||0) === Number(en.amount) &&
+        String(pp.bank||'Cash') === en.bank && String(pp.note||'') === en.note
+      );
+      if (duplicate) return;
+      DATA.counters.pp = (DATA.counters.pp || 0) + 1;
+      DATA.paidPayments.push({
+        id: 'PP-' + String(DATA.counters.pp).padStart(6, '0'),
+        invoiceNo: invNo || 'N/A', orderId: orderId || 'N/A', client, work,
+        name, labor, partyType, contact, date: en.date,
+        amount: en.amount.toFixed(2), note: en.note, bank: en.bank
+      });
+      addedCount++;
+    });
+    if (!addedCount) return alert('हीच Payment नोंद आधीच सेव्ह आहे. Duplicate टाळण्यासाठी नवीन नोंद सेव्ह केली नाही.');
+
+    const ord = orderId && (DATA.orders || []).find(o => o.id === orderId);
+    if (ord) {
+      const bill = (ord.items || []).reduce((sum, it) => sum + (parseFloat(it.amount) || 0), 0);
+      const paid = (DATA.paidPayments || []).filter(pp => pp.orderId === orderId).reduce((sum, pp) => sum + (parseFloat(pp.amount) || 0), 0);
+      ord.paymentStatus = paid >= bill ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
+      ord.amountPaid = paid;
+      ord.balance = Math.max(0, bill - paid);
+    }
 
     saveData();
-    if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value); 
-    alert(`Paid Payments saved/updated for: ${invNo || orderId}`);
-
-    // Order ID साठी Payment Status "Paid" करा (हा भाग जसाच्या तसा ठेवा)
-    if (orderId && orderId !== "N/A") {
-      const ord = (DATA.orders || []).find(o => o.id === orderId);
-      if (ord) {
-        ord.paymentStatus = "Paid";
-        saveData();
-        renderOrders();
-      }
-    }
-
-    // Clear form rows 
+    if (ord && typeof renderOrders === 'function') renderOrders();
+    if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value);
+    alert(`${addedCount} Payment History नोंद सेव्ह झाली: ${name}`);
     el('pp-rows').innerHTML = '';
     addPaidRow();
-    renderPaidPayments(); 
+    renderPaidPayments();
+    renderVendorPaymentReport();
 }
 
 function renderPaidPayments() {
@@ -9845,12 +9855,26 @@ function renderPaidPayments() {
     const selectedInvoice = el('pp-invno')?.value || '';
 
     if (!selectedInvoice) {
-        return;   // invoice select नसेल तर काहीही दाखवू नका
+        box.innerHTML = '<p class="muted">Saved Paid Payments पाहण्यासाठी आधी Invoice No. निवडा.</p>';
+        renderVendorPaymentReport();
+        return;
     }
     
-    // Group payments by a composite key (InvoiceNo_OrderId)
-    const groups = DATA.paidPayments
-.filter(pp => pp.invoiceNo === selectedInvoice)
+    // Expenses मधील Amount हीच या Invoice ची Paid Amount म्हणून दाखवा.
+    const invoiceExpenses = (DATA.expenses || []).filter(e => recordMatchesInvoice(e, selectedInvoice));
+    const expensePaidTotal = invoiceExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+    const expenseSection = document.createElement('div');
+    expenseSection.className = "p-3 border rounded bg-gray-700 mb-3 text-sm";
+    expenseSection.innerHTML = `
+      <div class="font-bold text-lg text-yellow-300">Invoice ${String(selectedInvoice).replace(/[&<>"']/g, '')} - Expenses / Paid Details</div>
+      <div class="font-semibold mt-1">Total Paid Amount: ₹${money(expensePaidTotal)}</div>
+      ${invoiceExpenses.length ? `<div class="overflow-x-auto mt-2"><table class="w-full text-left"><thead><tr><th class="p-1">Date</th><th class="p-1">Category</th><th class="p-1">Name / Material</th><th class="p-1">Amount</th></tr></thead><tbody>${invoiceExpenses.map(e => `<tr><td class="p-1">${String(e.date || '')}</td><td class="p-1">${String(e.category || '')}</td><td class="p-1">${String(e.name || '')}</td><td class="p-1 font-semibold">₹${money(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted mt-2">या Invoice साठी Expenses नोंद उपलब्ध नाही.</p>'}
+    `;
+    box.appendChild(expenseSection);
+
+    // Existing separately-entered payment history remains below this section.
+    const groups = (DATA.paidPayments || [])
+.filter(pp => recordMatchesInvoice(pp, selectedInvoice))
 .reduce((acc, pp) => {
 
         let key;
@@ -9909,6 +9933,7 @@ function renderPaidPayments() {
         div.innerHTML = html;
         box.appendChild(div);
     });
+    renderVendorPaymentReport();
 }
 
 
@@ -9953,22 +9978,132 @@ function loadPaidPayment(key) {
     el('pp-work').value = r0.work || '';
     el('pp-name').value = r0.name || '';
     el('pp-labor').value = r0.labor || '';
+    if (el('pp-contact')) el('pp-contact').value = r0.contact || '';
+    if (el('pp-party-type')) el('pp-party-type').value = r0.partyType || 'Other';
 
-    // 🔥 rows clear
+    // Start a fresh payment row; old dated entries remain in history and are not re-saved.
     el('pp-rows').innerHTML = '';
-
-    // 🔥 FIRST → rows load from saved data
-    recs.forEach(p => addPaidRow(p));
-
-    // 🔥 SECOND → trigger order auto-fill (optional but safe)
-    if (orderId) {
-        setTimeout(() => {
-            el('pp-order-id').dispatchEvent(new Event('change'));
-        }, 100);
+    addPaidRow();
+    if (orderId && orderId !== 'N/A') {
+        const orderSelect = el('pp-order-id');
+        if (orderSelect) orderSelect.value = orderId;
     }
 }
 
 
+
+
+function renderVendorPaymentReport() {
+  const box = el('pp-vendor-report');
+  if (!box) return;
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const qName = (el('pp-report-name')?.value || '').trim().toLowerCase();
+  const qContact = (el('pp-report-contact')?.value || '').trim().toLowerCase();
+  const invoiceSelect = el('pp-report-invoice');
+  const selectedInvoice = invoiceSelect?.value || '';
+  if (invoiceSelect) {
+    const current = invoiceSelect.value;
+    const invoiceNos = new Set();
+    (DATA.invoices||[]).forEach(x => { const n=x.invoiceNo||x.invoice||x.id; if(n) invoiceNos.add(String(n)); });
+    (DATA.orders||[]).forEach(x => { if(x.invoiceId) invoiceNos.add(String(x.invoiceId)); });
+    (DATA.expenses||[]).forEach(x => { if(x.invoiceNo) invoiceNos.add(String(x.invoiceNo)); });
+    (DATA.paidPayments||[]).forEach(x => { if(x.invoiceNo) invoiceNos.add(String(x.invoiceNo)); });
+    invoiceSelect.innerHTML = '<option value="">Select Invoice No. (Required)</option>' + [...invoiceNos].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(n=>`<option value="${String(n).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}">${String(n).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</option>`).join('');
+    if ([...invoiceNos].includes(current)) invoiceSelect.value=current;
+  }
+  const activeInvoice = invoiceSelect?.value || '';
+  if (!activeInvoice) { box.innerHTML='<p class="text-sm text-gray-500">कृपया Balance Report पाहण्यासाठी Invoice No. निवडा.</p>'; return; }
+  const categoryList=el('pp-category-options');
+  if(categoryList){categoryList.innerHTML='';(DATA.categories||[]).forEach(cat=>{const opt=document.createElement('option');opt.value=cat;categoryList.appendChild(opt);});}
+  const groups = new Map();
+  const addBill = (name, contact, category, partyType, amount, invoiceNo, orderId) => {
+    if (!name) return;
+    const key = [name.toLowerCase(), String(category||'').toLowerCase(), String(partyType||'').toLowerCase()].join('|');
+    if (!groups.has(key)) groups.set(key, {name, contact:contact||'', category:category||'Other', partyType:partyType||'Other', bill:0, invoiceNos:new Set(), orderIds:new Set()});
+    const g=groups.get(key); g.bill += Number(amount)||0; if(contact&&!g.contact)g.contact=contact; if(invoiceNo)g.invoiceNos.add(invoiceNo); if(orderId)g.orderIds.add(orderId);
+  };
+  // Order bills are the authoritative merchant bills. A transferred order is not added twice.
+  (DATA.orders||[]).filter(o => String(o.invoiceId||'') === activeInvoice).forEach(o => {
+    const amount=(o.items||[]).reduce((sum,it)=>sum+(Number(it.amount)||0),0);
+    addBill(o.merchantName||o.name, o.merchantContact||o.contact, o.category||'Order Material', 'Merchant', amount, o.invoiceId, o.id);
+  });
+  // Expense entries provide category-wise Contractor / Labor / Other bills.
+  (DATA.expenses||[]).filter(exp => String(exp.invoiceNo||'') === activeInvoice).forEach(exp => {
+    const dates=String(exp.date||'').split(',').map(x=>x.trim());
+    const names=String(exp.name||'').split(',').map(x=>x.trim());
+    const cats=String(exp.category||'').split(',').map(x=>x.trim());
+    const qtys=String(exp.quantity||'').split(',').map(x=>x.trim());
+    const rates=String(exp.rate||'').split(',').map(x=>x.trim());
+    names.forEach((name,i)=>{
+      if(!name)return;
+      const category=cats[i]||'Other';
+      const normalized=category.toLowerCase();
+      const partyType=/labor|मजूर|कामगार/.test(normalized)?'Labor':(/contractor|rcc|electrical|plumbing|painting|civil/.test(normalized)?'Contractor':'Other');
+      const amount=(Number(qtys[i])||0)*(Number(rates[i])||0);
+      // Legacy expense rows that are explicitly linked to an order are represented by the order above.
+      if(exp.orderId) return;
+      addBill(name, '', category, partyType, amount, exp.invoiceNo, '');
+    });
+  });
+  const payments=(DATA.paidPayments||[]).filter(p => String(p.invoiceNo||'') === activeInvoice);
+  const rows=[];
+  groups.forEach(g=>{
+    if(qName && !g.name.toLowerCase().includes(qName)) return;
+    const matches=payments.filter(p=>{
+      const sameName=String(p.name||'').toLowerCase()===g.name.toLowerCase();
+      const sameCategory=String(p.labor||'').toLowerCase()===String(g.category||'').toLowerCase();
+      const sameOrder=g.orderIds.size && g.orderIds.has(p.orderId);
+      return sameOrder || (sameName && (sameCategory || !g.category));
+    });
+    const contactValue = g.contact || (matches.find(p=>p.contact)?.contact || '');
+    if(qContact && !String(contactValue).toLowerCase().includes(qContact)) return;
+    g.contact = contactValue;
+    const paid=matches.reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+    const balance=Math.max(0,g.bill-paid);
+    rows.push({g, matches, paid, balance});
+  });
+  if(!rows.length){box.innerHTML='<p class="text-sm text-gray-500">No matching Merchant / Contractor / Labor records.</p>';return;}
+  box.innerHTML=rows.map(({g,matches,paid,balance})=>{
+    const history=matches.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(p=>`<li>${esc(formatDateToInput(p.date))} — ₹${money(p.amount)} (${esc(p.note||'Payment')}) | ${esc(p.bank||'Cash')}</li>`).join('');
+    return `<div class="p-3 border rounded bg-gray-800 text-sm mb-2"><div class="font-bold">${esc(g.name)} <span class="text-yellow-300">(${esc(g.partyType)})</span></div><div>Category: ${esc(g.category)} | Contact: ${esc(g.contact||'—')}</div><div>Bill: ₹${money(g.bill)} | Paid: ₹${money(paid)} | Balance: ₹${money(balance)}</div><div class="mt-2 font-semibold">Payment Dates</div><ul class="list-disc list-inside">${history||'<li>No payments recorded</li>'}</ul><div class="text-xs mt-1">Invoices / Orders: ${esc([...g.invoiceNos,...g.orderIds].join(', ')||'—')}</div></div>`;
+  }).join('');
+}
+
+
+function exportVendorPaymentReportPDF() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  const qName = (el('pp-report-name')?.value || '').trim().toLowerCase();
+  const qContact = (el('pp-report-contact')?.value || '').trim().toLowerCase();
+  const selectedInvoice = el('pp-report-invoice')?.value || '';
+  if (!selectedInvoice) return alert('PDF काढण्यासाठी आधी Invoice No. निवडा.');
+  const mt=(v,q)=>!q||String(v||'').toLowerCase().includes(q);
+  const orders=(DATA.orders||[]).filter(o=>String(o.invoiceId||'')===selectedInvoice&&mt(o.merchantName||o.name,qName)&&mt(o.merchantContact||o.contact,qContact));
+  const payments=(DATA.paidPayments||[]).filter(p=>String(p.invoiceNo||'')===selectedInvoice&&mt(p.name,qName)&&mt(p.contact,qContact));
+  const expenses=[];
+  (DATA.expenses||[]).filter(e=>String(e.invoiceNo||'')===selectedInvoice).forEach(e=>{
+    // Order-linked expenses already appear from DATA.orders; skip them to prevent duplicate bill/material rows.
+    if (e.orderId || e.source === 'order') return;
+    const names=String(e.name||'').split(',').map(x=>x.trim()), qty=String(e.quantity||'').split(',').map(x=>x.trim()), unit=String(e.unit||'').split(',').map(x=>x.trim()), rate=String(e.rate||'').split(',').map(x=>x.trim()), dates=String(e.date||'').split(',').map(x=>x.trim());
+    names.forEach((n,i)=>{if(n&&mt(n,qName))expenses.push({name:n,qty:qty[i],unit:unit[i],amount:(Number(qty[i])||0)*(Number(rate[i])||0),date:dates[i],invoice:e.invoiceNo});});
+  });
+  if(!orders.length&&!expenses.length&&!payments.length)return alert('या Merchant साठी Report Data सापडला नाही.');
+  const party=orders[0]?.merchantName||payments[0]?.name||expenses[0]?.name||'Merchant';
+  let y=15,bill=0,paid=0;
+  doc.setFontSize(16);doc.setFont(undefined,'bold');doc.text('Vaibhav Enterprises',105,y,{align:'center'});y+=8;
+  doc.setFontSize(12);doc.text('Merchant Payment & Balance Report',105,y,{align:'center'});y+=9;
+  doc.setFontSize(10);doc.setFont(undefined,'normal');doc.text(`Party: ${party}`,10,y);y+=7;doc.text(`Contact: ${orders[0]?.merchantContact||payments[0]?.contact||'—'}`,10,y);y+=9;
+  doc.setFont(undefined,'bold');doc.text('Bill / Material Details',10,y);y+=7;
+  doc.text('Date',10,y);doc.text('Invoice / Order',38,y);doc.text('Material',88,y);doc.text('Qty',145,y);doc.text('Amount',172,y);y+=5;doc.line(10,y,200,y);y+=6;
+  const billRow=(date,ref,mat,qty,amount)=>{if(y>270){doc.addPage();y=15;}doc.setFont(undefined,'normal');doc.text(String(date||'—').slice(0,10),10,y);doc.text(String(ref||'—').slice(0,23),38,y);doc.text(String(mat||'—').slice(0,25),88,y);doc.text(String(qty||'').slice(0,15),145,y);doc.text(money(amount),172,y);y+=7;bill+=Number(amount)||0;};
+  orders.forEach(o=>(o.items||[]).forEach(it=>billRow(o.date,`${o.invoiceId||'—'} / ${o.id||'—'}`,it.part,`${it.qty||''} ${it.unit||''}`,it.amount)));
+  expenses.forEach(e=>billRow(e.date,e.invoice,e.name,`${e.qty||''} ${e.unit||''}`,e.amount));
+  y+=4;if(y>260){doc.addPage();y=15;}doc.setFont(undefined,'bold');doc.text(`Total Bill: Rs. ${money(bill)}`,10,y);y+=10;
+  doc.text('Payment History',10,y);y+=7;doc.text('Date',10,y);doc.text('Invoice',42,y);doc.text('Purpose',82,y);doc.text('Mode',145,y);doc.text('Paid Rs.',175,y);y+=5;doc.line(10,y,200,y);y+=6;doc.setFont(undefined,'normal');
+  payments.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).forEach(p=>{if(y>270){doc.addPage();y=15;}const a=Number(p.amount)||0;paid+=a;doc.text(String(p.date||'—').slice(0,10),10,y);doc.text(String(p.invoiceNo||'—').slice(0,18),42,y);doc.text(String(p.labor||p.partyType||'—').slice(0,28),82,y);doc.text(String(p.bank||'Cash').slice(0,15),145,y);doc.text(money(a),175,y);y+=7;});
+  y+=6;if(y>270){doc.addPage();y=15;}doc.setFont(undefined,'bold');doc.text(`Total Paid: Rs. ${money(paid)}`,10,y);y+=7;doc.text(`Balance: Rs. ${money(Math.max(0,bill-paid))}`,10,y);
+  doc.save(`Merchant_Payment_Report_${selectedInvoice}_${party.replace(/[^a-z0-9_-]/gi,'_')}.pdf`);
+}
 
 function deletePaidPayment(key) {
     if (!confirm("Are you sure you want to delete ALL paid payment records for this group?")) return;
@@ -12286,154 +12421,265 @@ function exportToExcel() {
 
 
 function importFromExcel(e){
-  const file = e.target.files[0];
+  const file = e.target.files && e.target.files[0];
   if(!file) return;
 
   const reader = new FileReader();
 
-  reader.onload = (evt)=>{
+  reader.onload = async (evt)=>{
     try{
-      const data = new Uint8Array(evt.target.result);
-      const workbook = XLSX.read(data, { type:'array' });
+      const bytes = new Uint8Array(evt.target.result);
+      const workbook = XLSX.read(bytes, { type:'array' });
+      const readSheet = (name) => workbook.Sheets[name]
+        ? XLSX.utils.sheet_to_json(workbook.Sheets[name], { defval:"" })
+        : null;
 
-      // ================= EXPENSES =================
-      if(workbook.Sheets["Expenses"]){
-        DATA.expenses = XLSX.utils.sheet_to_json(
-          workbook.Sheets["Expenses"], { defval:"" }
-        );
+      // Merge imported records without deleting records already in this app.
+      const mergeByKey = (existing, incoming, keyFn) => {
+        const map = new Map();
+        (Array.isArray(existing) ? existing : []).forEach(item => {
+          const key = keyFn(item);
+          if(key) map.set(key, item);
+        });
+        (Array.isArray(incoming) ? incoming : []).forEach(item => {
+          const key = keyFn(item);
+          if(key) map.set(key, item);
+        });
+        return Array.from(map.values());
+      };
+      const textKey = v => String(v == null ? "" : v).trim();
+      const numeric = v => Number(String(v == null ? "" : v).replace(/,/g,"")) || 0;
+
+      // ================= INVOICES =================
+      const invoiceRows = readSheet("Invoices");
+      if(invoiceRows){
+        const grouped = new Map();
+        invoiceRows.forEach(row => {
+          const id = textKey(row.id || row["Invoice No"] || row.invoiceNo);
+          if(!id) return;
+          if(!grouped.has(id)) grouped.set(id, []);
+          grouped.get(id).push(row);
+        });
+        const incoming = Array.from(grouped.entries()).map(([id, rows]) => {
+          const first = rows[0] || {};
+          const items = rows.filter(row =>
+            row.name || row.description || row.unit ||
+            (row.quantity !== undefined && row.quantity !== "")
+          ).map(row => ({
+            name: row.name || "",
+            unit: row.unit || "",
+            quantity: numeric(row.quantity),
+            rate: numeric(row.rate),
+            description: row.description || "",
+            total: numeric(row.total) || numeric(row.quantity) * numeric(row.rate)
+          }));
+          return {
+            ...first, id, client:first.client || "", contact:first.contact || "",
+            date:first.date || "", work:first.work || "", items,
+            subtotal:String(first.subtotal || "0"),
+            advance:String(first.advance || "0"),
+            discount:String(first.discount || "0"),
+            grandTotal:String(first.grandTotal || first.subtotal || "0")
+          };
+        }).filter(x => x.items.length);
+        DATA.invoices = mergeByKey(DATA.invoices, incoming, x => textKey(x.id));
+        DATA.counters = DATA.counters || {};
+        const maxNo = DATA.invoices.reduce((m,x) =>
+          Math.max(m, parseInt(textKey(x.id).replace(/^INV-/i,""),10)||0), 0);
+        DATA.counters.inv = Math.max(numeric(DATA.counters.inv), maxNo + 1);
       }
 
       // ================= ESTIMATES =================
-      if(workbook.Sheets["Estimates"]){
-
-        const estimateRows = XLSX.utils.sheet_to_json(
-          workbook.Sheets["Estimates"], { defval:"" }
-        );
-
+      const estimateRows = readSheet("Estimates");
+      if(estimateRows){
         const grouped = new Map();
-
         estimateRows.forEach(row => {
-          const id = String(row.id || row["Estimate Number"] || "").trim();
+          const id = textKey(row.id || row["Estimate Number"]);
           if(!id) return;
-
-          if(!grouped.has(id)){
-            grouped.set(id, []);
-          }
-
+          if(!grouped.has(id)) grouped.set(id, []);
           grouped.get(id).push(row);
         });
-
-        DATA.estimates = Array.from(grouped.entries()).map(([id, rows]) => {
-          const first = rows[0];
-
-          const items = rows
-            .filter(row =>
-              row.name || row.unit ||
-              (row.quantity !== undefined && row.quantity !== "") ||
-              row.description
-            )
-            .map(row => {
-              const quantity = Number(row.quantity || 0);
-              const rate = Number(row.rate || 0);
-
-              return {
-                name: row.name || "",
-                unit: row.unit || "",
-                quantity: quantity,
-                rate: rate,
-                description: row.description || "",
-                total: Number(row.total || (quantity * rate))
-              };
-            });
-
-          return {
-            id: id,
-            client: first.client || "",
-            contact: first.contact || "",
-            date: first.date || "",
-            work: first.work || "",
-            items: items,
-            subtotal: first.subtotal || "0",
-            discount: first.discount || "0",
-            grandTotal: first.grandTotal || "0",
-            status: first.status || "Pending"
-          };
-        });
-
-        // पुढील Estimate नंबर
+        const incoming = Array.from(grouped.entries()).map(([id, rows]) => {
+          const first = rows[0] || {};
+          const items = rows.filter(row =>
+            row.name || row.unit || row.description ||
+            (row.quantity !== undefined && row.quantity !== "")
+          ).map(row => ({
+            name:row.name || "", unit:row.unit || "",
+            quantity:numeric(row.quantity), rate:numeric(row.rate),
+            description:row.description || "",
+            total:numeric(row.total) || numeric(row.quantity)*numeric(row.rate)
+          }));
+          return {...first,id,items};
+        }).filter(x => x.items.length);
+        DATA.estimates = mergeByKey(DATA.estimates, incoming, x => textKey(x.id));
         DATA.counters = DATA.counters || {};
+        const maxNo = DATA.estimates.reduce((m,x) =>
+          Math.max(m,parseInt(textKey(x.id).replace(/^EST-/i,""),10)||0),0);
+        DATA.counters.est = Math.max(numeric(DATA.counters.est),maxNo+1);
+      }
 
-        const maxEstimateNo = DATA.estimates.reduce((max, estimate) => {
-          const number = parseInt(
-            String(estimate.id || "").replace(/^EST-/i, "")
-          ) || 0;
+      // ================= ORDERS =================
+      // Export writes one row per order item. Rebuild each order and its items.
+      const orderRows = readSheet("Orders");
+      if(orderRows){
+        const grouped = new Map();
+        orderRows.forEach(row => {
+          const id = textKey(row.id || row.orderId);
+          if(!id) return;
+          if(!grouped.has(id)) grouped.set(id, []);
+          grouped.get(id).push(row);
+        });
+        const incoming = Array.from(grouped.entries()).map(([id, rows]) => {
+          const first = rows[0] || {};
+          const items = rows.filter(row =>
+            row.part || row.category || row.qty !== "" || row.amount !== ""
+          ).map(row => ({
+            part:row.part || "", category:row.category || "",
+            qty:numeric(row.qty), unit:row.unit || "",
+            rate:numeric(row.rate), amount:String(row.amount === "" ?
+              (numeric(row.qty)*numeric(row.rate)).toFixed(2) : row.amount)
+          }));
+          const order = {...first,id,items};
+          delete order.part; delete order.category; delete order.qty;
+          delete order.unit; delete order.rate; delete order.amount;
+          return order;
+        }).filter(x => x.items.length);
+        DATA.orders = mergeByKey(DATA.orders, incoming, x => textKey(x.id));
+        DATA.counters = DATA.counters || {};
+        const maxNo = DATA.orders.reduce((m,x) =>
+          Math.max(m,parseInt(textKey(x.id).replace(/^ORD-/i,""),10)||0),0);
+        DATA.counters.ord = Math.max(numeric(DATA.counters.ord),maxNo+1);
+      }
 
-          return Math.max(max, number);
-        }, 0);
+      // ================= RECEIVED PAYMENTS =================
+      const receivedRows = readSheet("Received Payments");
+      if(receivedRows){
+        const incoming = receivedRows.filter(x => numeric(x.received) > 0);
+        const paymentKey = x => [
+          x.invoiceNo,x.date,x.received,x.bank,x.note,x.client,x.contact
+        ].map(textKey).join("|");
+        DATA.payments = mergeByKey(DATA.payments, incoming, paymentKey);
+        DATA.counters = DATA.counters || {};
+        DATA.counters.pay = Math.max(numeric(DATA.counters.pay), DATA.payments.length);
+      }
 
-        DATA.counters.est = Math.max(
-          Number(DATA.counters.est) || 0,
-          maxEstimateNo + 1
+      // ================= PAID PAYMENTS =================
+      const paidRows = readSheet("Paid Payments");
+      if(paidRows){
+        const incoming = paidRows.filter(x => x && (x.id || numeric(x.amount) > 0))
+          .map(x => ({...x, amount:String(x.amount == null ? "0" : x.amount)}));
+        const paidKey = x => textKey(x.id) || [
+          x.invoiceNo,x.orderId,x.name,x.labor,x.date,x.amount,x.bank,x.note
+        ].map(textKey).join("|");
+        DATA.paidPayments = mergeByKey(DATA.paidPayments, incoming, paidKey);
+        DATA.counters = DATA.counters || {};
+        const maxNo = DATA.paidPayments.reduce((m,x) =>
+          Math.max(m,parseInt(textKey(x.id).replace(/^PP-/i,""),10)||0),0);
+        DATA.counters.pp = Math.max(numeric(DATA.counters.pp),maxNo+1);
+      }
+
+      // ================= EXPENSES =================
+      const expenseRows = readSheet("Expenses");
+      if(expenseRows){
+        DATA.expenses = mergeByKey(DATA.expenses, expenseRows, x =>
+          textKey(x.id) || [x.invoiceNo,x.date,x.name,x.amount].map(textKey).join("|")
         );
+        DATA.counters = DATA.counters || {};
+        const maxNo = DATA.expenses.reduce((m,x) =>
+          Math.max(m,parseInt(textKey(x.id).replace(/^EXP-/i,""),10)||0),0);
+        DATA.counters.exp = Math.max(numeric(DATA.counters.exp),maxNo+1);
+      }
+
+      // ================= MEASUREMENTS =================
+      const measurementRows = readSheet("Measurements");
+      if(measurementRows){
+        DATA.measurements = mergeByKey(DATA.measurements, measurementRows,
+          x => textKey(x.id) || [x.client,x.date,x.name,x.material].map(textKey).join("|"));
+        DATA.counters = DATA.counters || {};
+        const maxNo = DATA.measurements.reduce((m,x) =>
+          Math.max(m,parseInt(textKey(x.id).replace(/^MSR-/i,""),10)||0),0);
+        DATA.counters.meas = Math.max(numeric(DATA.counters.meas),maxNo+1);
+      }
+
+      // ================= DAILY REPORTS =================
+      const dailyRows = readSheet("Daily Reports");
+      if(dailyRows){
+        DATA.daily = mergeByKey(DATA.daily, dailyRows,
+          x => textKey(x.id) || [x.date,x.client,x.work].map(textKey).join("|"));
       }
 
       // ================= LABOR ATTENDANCE =================
       const laborSheetName = Object.keys(workbook.Sheets)
         .find(n => n.toLowerCase().includes("labor"));
-
       if(laborSheetName){
-        const lab = XLSX.utils.sheet_to_json(
-          workbook.Sheets[laborSheetName]
-        );
-
-        DATA.labor = lab.map(l => {
-          let daysArr = [];
-
-          try{
-            if(typeof l.days === "string"){
-              daysArr = JSON.parse(l.days);
-            }else if(Array.isArray(l.days)){
-              daysArr = l.days;
-            }
-          }catch{
-            daysArr = [];
-          }
-
-          return {
-            id: l.id,
-            invno: l.invno,
-            client: l.client,
-            work: l.work,
-            name: l.name,
-            category: l.category,
-            rate: Number(l.rate || 0),
-            range: l.range,
-            start: l.start,
-            end: l.end,
-            days: daysArr,
-            totalDays: Number(l.totalDays || 0),
-            totalAdvance: Number(l.totalAdvance || 0),
-            totalTransport: Number(l.totalTransport || 0),
-            totalPay: Number(l.totalPay || 0),
-            balance: Number(l.balance || 0)
-          };
-        });
+        const laborRows = XLSX.utils.sheet_to_json(workbook.Sheets[laborSheetName], {defval:""});
+        const incoming = laborRows.map(row => {
+          let days = [];
+          try {
+            if(Array.isArray(row.days)) days = row.days;
+            else if(typeof row.days === "string" && row.days.trim()) days = JSON.parse(row.days);
+          } catch(err) { days = []; }
+          return {...row, days};
+        }).filter(x => x.id || x.name);
+        DATA.labor = mergeByKey(DATA.labor, incoming,
+          x => textKey(x.id) || [x.name,x.start,x.end,x.invno].map(textKey).join("|"));
       }
 
-      saveData();
+      // ================= METADATA =================
+      const metaRows = readSheet("MetaData");
+      if(metaRows){
+        const meta = {};
+        metaRows.forEach(row => { if(row.Key) meta[String(row.Key)] = row.Value; });
+        if(meta.Categories){
+          try {
+            const cats = typeof meta.Categories === "string" ? JSON.parse(meta.Categories) : meta.Categories;
+            if(Array.isArray(cats)) DATA.categories = Array.from(new Set([...(DATA.categories||[]),...cats]));
+          } catch(err) { console.warn("Categories metadata could not be read",err); }
+        }
+        if(meta.Counters){
+          try {
+            const importedCounters = typeof meta.Counters === "string" ? JSON.parse(meta.Counters) : meta.Counters;
+            DATA.counters = DATA.counters || {};
+            Object.keys(importedCounters || {}).forEach(k => {
+              DATA.counters[k] = Math.max(numeric(DATA.counters[k]), numeric(importedCounters[k]));
+            });
+          } catch(err) { console.warn("Counters metadata could not be read",err); }
+        }
+      }
+
+      // Ensure every collection exists before saving.
+      ["invoices","estimates","expenses","payments","paidPayments","orders",
+       "measurements","daily","labor"].forEach(k => {
+        if(!Array.isArray(DATA[k])) DATA[k] = [];
+      });
+      DATA.counters = DATA.counters || {};
+      if(typeof normalizeExpenseBankData === "function") normalizeExpenseBankData();
+
+      await saveData();
       renderAll();
+      if(typeof renderPaidPayments === "function") renderPaidPayments();
+      if(typeof renderOrders === "function") renderOrders();
+      if(typeof renderVendorPaymentReport === "function") renderVendorPaymentReport();
 
-      alert("✅ Excel Import Successful");
-
+      const importedSummary = [
+        `Invoices: ${invoiceRows ? "Imported/Merged" : "Not in file"}`,
+        `Orders: ${orderRows ? DATA.orders.length : "Not in file"}`,
+        `Paid Payments: ${paidRows ? DATA.paidPayments.length : "Not in file"}`,
+        `Received Payments: ${receivedRows ? DATA.payments.length : "Not in file"}`,
+        `Expenses: ${expenseRows ? DATA.expenses.length : "Not in file"}`
+      ].join("\\n");
+      alert("✅ Excel Import Successful\\n\\n" + importedSummary);
     }catch(err){
       console.error(err);
       alert("❌ Excel Import Failed: " + err.message);
+    } finally {
+      try { e.target.value = ""; } catch(err) {}
     }
   };
 
   reader.readAsArrayBuffer(file);
 }
-
 
 // -------------------------------------------------
 // ⬇️ Category Chart  ⬇️
@@ -13079,8 +13325,9 @@ document.addEventListener('DOMContentLoaded',()=>{
 
 <!-- ========== Firebase Firestore integration (paste BEFORE </body>) ========== -->
 <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
+  import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getFirestore, setDoc, getDoc, doc, collection, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+  import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
 
   // ====== तुमचा firebaseConfig ======
   const firebaseConfig = {
@@ -13094,8 +13341,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
 
   // Initialize
-  const app = initializeApp(firebaseConfig);
+  const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
   const db = getFirestore(app);
+  const auth = getAuth(app);
 
   // Document path — तुम्ही बदलू शकता (company-wise अलग करायचा तर)
   const DOC_PATH = { collection: "apps", docId: "vaibhav_enterprises_data" };
@@ -13182,17 +13430,20 @@ document.addEventListener('DOMContentLoaded',()=>{
   async function loadFromFirestore() {
     try {
       const snap = await getDoc(mainDataDoc);
-      if (snap.exists()) {
+      const hasCloudData = snap.exists();
+      if (hasCloudData) {
         applyRemoteFirestoreData(snap.data(), "initial load");
         console.log("✅ Firestore data loaded");
       } else {
         console.log("⚠️ No Firestore document found at", DOC_PATH);
       }
       startRealtimeFirestoreSync();
+      return hasCloudData;
     } catch (err) {
       console.error("❌ Firestore load error:", err);
       // Still start the listener: it may recover when the connection returns.
       startRealtimeFirestoreSync();
+      throw err;
     }
   }
 
@@ -13283,12 +13534,57 @@ document.addEventListener('DOMContentLoaded',()=>{
     return true;
   };
 
- // Load latest Firestore data, then keep a real-time listener active.
-window.addEventListener("load", () => {
-  console.log("🔄 Loading latest data from Firestore...");
-  // Keep the load promise so PDF generation can wait for the latest saved company signature.
-  window.__veFirestoreLoadPromise = loadFromFirestore();
-});
+ // Firebase Email / Password sign-in gate. No password is stored in this HTML file.
+  function showAuthGate(message='') {
+    let root=document.getElementById('ve-auth-gate');
+    if(!root){
+      root=document.createElement('div'); root.id='ve-auth-gate';
+      root.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
+      root.innerHTML=`<div style="width:100%;max-width:420px;background:#1e293b;border:1px solid #475569;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0008"><h2 style="font-size:24px;font-weight:800;margin:0 0 8px">Vaibhav Enterprises</h2><p style="color:#cbd5e1;margin:0 0 18px">Sign in to sync your company data on all devices.</p><label style="display:block;margin:8px 0 4px">Email</label><input id="ve-auth-email" type="email" autocomplete="username" value="dalvivaibhav456@gmail.com" readonly style="width:100%;padding:12px;border-radius:8px;color:#111"><label style="display:block;margin:12px 0 4px">Password</label><input id="ve-auth-password" type="password" autocomplete="current-password" style="width:100%;padding:12px;border-radius:8px;color:#111"><div id="ve-auth-error" style="color:#fca5a5;font-size:13px;margin-top:10px;min-height:18px"></div><button id="ve-auth-login" style="width:100%;padding:12px;background:#0284c7;color:white;border-radius:8px;font-weight:700;margin-top:10px">Sign In</button><button id="ve-auth-signup" style="width:100%;padding:12px;background:#475569;color:white;border-radius:8px;font-weight:700;margin-top:8px">Create New Account (Sign Up)</button><p style="font-size:12px;color:#94a3b8;margin-top:14px">Password Firebase Authentication मध्ये सुरक्षित राहतो; HTML मध्ये सेव्ह होत नाही.</p></div>`;
+      document.body.appendChild(root);
+      const email=()=>document.getElementById('ve-auth-email').value.trim();
+      const password=()=>document.getElementById('ve-auth-password').value;
+      const err=msg=>{document.getElementById('ve-auth-error').textContent=msg||'';};
+      document.getElementById('ve-auth-login').onclick=async()=>{try{err('Signing in...');await signInWithEmailAndPassword(auth,email(),password());}catch(e){err(e.code==='auth/invalid-credential'?'Email किंवा Password चुकीचा आहे.':(e.message||'Sign in failed'));}};
+      document.getElementById('ve-auth-signup').onclick=async()=>{try{if(password().length<6)return err('Password किमान 6 अक्षरांचा असावा.');err('Creating account...');await createUserWithEmailAndPassword(auth,email(),password());}catch(e){err(e.code==='auth/email-already-in-use'?'हा Email आधीच नोंदणीकृत आहे. Sign In करा.':(e.message||'Sign up failed'));}};
+    }
+    root.style.display='flex';
+    if(message) document.getElementById('ve-auth-error').textContent=message;
+  }
+
+  let authInitialized=false;
+  onAuthStateChanged(auth, async user => {
+    if(!user){
+      window.__veAuthReady=false;
+      showAuthGate();
+      return;
+    }
+    if(String(user.email||'').toLowerCase()!=='dalvivaibhav456@gmail.com'){
+      await signOut(auth);
+      showAuthGate('या App साठी अधिकृत Email वापरा.');
+      return;
+    }
+    const gate=document.getElementById('ve-auth-gate'); if(gate)gate.style.display='none';
+    try{
+      console.log('🔄 Loading authenticated Firestore data...');
+      window.__veFirestoreLoadPromise=loadFromFirestore();
+      const hasCloudData=await window.__veFirestoreLoadPromise;
+      if(!hasCloudData){
+        await saveToFirestore();
+      }
+      window.__veAuthReady=true;
+      if(typeof window.veRunCompanySetup==='function') window.veRunCompanySetup();
+      if(typeof renderVendorPaymentReport==='function') renderVendorPaymentReport();
+      authInitialized=true;
+    }catch(err){
+      console.error('Authenticated Firestore load failed:',err);
+      await signOut(auth);
+      showAuthGate('Firestore access error: '+(err.message||'Rules / connection तपासा.'));
+    }
+  });
+  window.veSignOut=()=>signOut(auth);
+  window.veAuth=auth;
+
 </script>
 <!-- ========== End Firebase Firestore integration ========== -->
 
