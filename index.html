@@ -13381,6 +13381,27 @@ document.addEventListener('DOMContentLoaded',()=>{
   // Serialize cloud writes. Each queued write captures the latest DATA only
   // when it reaches the front of the queue, preventing an older write from
   // finishing after and overwriting a newer edit from this device.
+  // Google Sheets mirror: called only after Firestore confirms a successful save.
+  // no-cors is used because Apps Script ContentService redirects its response;
+  // Firestore remains the primary save and this mirror must never block/fail it.
+  const VE_ACCOUNTS_BRIDGE_URL = 'https://script.google.com/macros/s/AKfycbzUuUbFigj7oFYs105nKDfUhYs-XRxjX8NoTjqQbh2wzb8IRhLrIfWvsuHJpLVpHo8p/exec';
+  const VE_ACCOUNTS_BRIDGE_TOKEN = 'VaibhavAcount2026_Secure_9Kp7X4mQ82_Rt5';
+
+  function syncMainDataToAcountSheet(snapshot) {
+    const body = {
+      action: 'syncMainData',
+      token: VE_ACCOUNTS_BRIDGE_TOKEN,
+      invoices: Array.isArray(snapshot?.invoices) ? snapshot.invoices : [],
+      payments: Array.isArray(snapshot?.payments) ? snapshot.payments : []
+    };
+    return fetch(VE_ACCOUNTS_BRIDGE_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body)
+    });
+  }
+
   function saveToFirestore() {
     firestoreSaveCount++;
     const write = firestoreWriteQueue.then(async () => {
@@ -13397,6 +13418,14 @@ document.addEventListener('DOMContentLoaded',()=>{
       window.__veLocalUnsynced = false;
       window.__veLastCloudSaveError = null;
       console.log(`✅ Firestore save success (${bytes} bytes)`);
+
+      // Mirror only Invoice + Payment Received. Any Sheets error is logged,
+      // but cannot undo or change the successful Firestore save.
+      syncMainDataToAcountSheet(payload).then(() => {
+        console.log('📊 Invoice and Payment Received mirror request sent to Google Sheets.');
+      }).catch(sheetError => {
+        console.warn('Google Sheets mirror failed; Firestore data is safe:', sheetError);
+      });
       return true;
     });
     firestoreWriteQueue = write.catch(err => {
