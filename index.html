@@ -1078,40 +1078,89 @@ table td{border-color:#2b4058!important}
 .ve-translation-tools select{min-width:150px;padding:7px;color:#111}
 .ve-translation-tools button{padding:7px 10px;border-radius:6px;background:#333;color:#fff}
 </style>
+
+<style id="ve-sidebar-navigation">
+:root{--ve-sidebar-width:258px}
+body{padding-left:calc(var(--ve-sidebar-width) + 12px)!important;transition:padding-left .22s ease}
+.ve-sidebar{position:fixed;left:0;top:0;bottom:0;width:var(--ve-sidebar-width);z-index:100001;overflow-y:auto;overflow-x:hidden;padding:16px 12px 18px;background:linear-gradient(180deg,#101e31,#0b1422);border-right:1px solid #2b4058;box-shadow:8px 0 28px #0005;transform:translateX(0);transition:transform .22s ease}
+.ve-sidebar-brand{padding:12px 10px 18px;border-bottom:1px solid #2b4058;margin-bottom:12px}
+.ve-brand-title{font-size:16px;font-weight:900;letter-spacing:.7px;color:#f1f7ff;white-space:nowrap}
+.ve-brand-subtitle{font-size:10px;font-weight:800;letter-spacing:2px;color:#69c8f2;margin-top:3px}
+.ve-sidebar-group{margin:12px 0 17px}
+.ve-sidebar-heading{padding:0 10px 7px;color:#79bfe5;font-size:10px;font-weight:900;letter-spacing:1.5px}
+.ve-side-link,.ve-import-label{display:flex;align-items:center;gap:12px;width:100%;min-height:42px;padding:9px 11px;margin:3px 0;border:1px solid transparent;border-radius:9px;background:transparent!important;color:#dce9f7!important;text-align:left;font-size:13px;font-weight:650;box-shadow:none!important;cursor:pointer}
+.ve-side-link:hover,.ve-import-label:hover{background:#1b3550!important;border-color:#355574}
+.ve-side-link>span,.ve-import-label>span{white-space:nowrap}
+.ve-import-label input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.ve-sidebar-footer{border-top:1px solid #2b4058;padding:12px 9px 0;margin-top:12px;color:#9fb5cb;font-size:11px}
+.ve-sidebar-toggle{position:fixed;left:var(--ve-sidebar-width);top:14px;z-index:100003;width:34px;min-height:42px;padding:0!important;border:1px solid #4b789a!important;border-radius:0 10px 10px 0!important;background:#17618c!important;color:#fff!important;font-size:22px!important;font-weight:900;line-height:1;box-shadow:3px 3px 12px #0005!important;transition:left .22s ease}
+.ve-sidebar-backdrop{display:none}
+body.ve-sidebar-collapsed{padding-left:10px!important}
+body.ve-sidebar-collapsed .ve-sidebar{transform:translateX(-100%)}
+body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
+.ve-fy-filter{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:0 0 14px;padding:10px 13px;border:1px solid #355574;border-radius:12px;background:#14263b}
+.ve-fy-filter label{font-size:13px;font-weight:800;color:#c9e7f8!important}
+.ve-fy-filter select{min-width:145px;max-width:100%;padding:8px 10px}
+@media(max-width:767px){
+ body{padding:6px!important;padding-bottom:14px!important}
+ .ve-sidebar{width:min(82vw,290px);transform:translateX(-100%)}
+ .ve-sidebar-toggle{left:0;top:10px;width:38px;min-height:42px}
+ body.ve-sidebar-open .ve-sidebar{transform:translateX(0)}
+ body.ve-sidebar-open .ve-sidebar-toggle{left:min(82vw,290px)}
+ body.ve-sidebar-open .ve-sidebar-backdrop{display:block;position:fixed;inset:0;z-index:100000;background:#0009}
+ body.ve-sidebar-collapsed .ve-sidebar{transform:translateX(-100%)}
+ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
+ .ve-fy-filter{justify-content:space-between;flex-wrap:wrap}
+ .ve-fy-filter select{flex:1;min-width:130px}
+}
+</style>
+
 </head>
 
 
 
 <body class="p-4 md:p-8">
 
-<div class="nav">
-  <div class="flex flex-1 overflow-x-auto whitespace-nowrap gap-2 py-1">
-    <button class="smallbtn flex-shrink-0" onclick="show('home')">Home</button>
-   <button class="smallbtn flex-shrink-0" onclick="show('h-expenses'); renderHExpenses()">H.Expenses</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('est')">Estimates</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('inv')">Invoices</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('orders')">Orders</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('paid')">Paid Payments</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('exp')">Expenses</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('meas')">Measurements</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('survey')">Survey</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('drawing')">Drawing</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('daily')">Daily Reports</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('labor')">Labor Attendance</button>
-    <button class="smallbtn flex-shrink-0" onclick="show('payments')">Payments</button>
-    <button class="smallbtn flex-shrink-0" onclick="openSignatureModal()">✍️ Signature</button>
-    
-  <div class="flex gap-2 items-center flex-shrink-0 mt-2 md:mt-0">
-    <button onclick="exportToExcel()" class="smallbtn">Export Excel</button>
-    <input type="file" accept=".xlsx" onchange="importFromExcel(event)" class="text-xs">
+<!-- Sidebar navigation (original modules retained; navigation layout only) -->
+<button id="veSidebarToggle" class="ve-sidebar-toggle" type="button" onclick="toggleVESidebar()" aria-label="Open navigation" aria-expanded="false">&gt;</button>
+<div id="veSidebarBackdrop" class="ve-sidebar-backdrop" onclick="closeVESidebar()"></div>
+<aside id="veSidebar" class="ve-sidebar" aria-label="Main navigation">
+  <div class="ve-sidebar-brand">
+    <div class="ve-brand-title">VAIBHAV ENTERPRISES</div>
+    <div class="ve-brand-subtitle">BUSINESS MANAGEMENT</div>
   </div>
-  
-  
-  
-</div>
+  <div class="ve-sidebar-group">
+    <div class="ve-sidebar-heading">OVERVIEW</div>
+    <button class="ve-side-link" onclick="show('home'); closeSidebarOnMobile()">⌂ <span>Dashboard</span></button>
   </div>
-    <div class="w-full mt-2 md:mt-0 text-right md:text-center" style="font-weight:700">Welcome Vaibhav Enterprises</div>
-</div>
+  <div class="ve-sidebar-group">
+    <div class="ve-sidebar-heading">WORK & TRANSACTIONS</div>
+    <button class="ve-side-link" onclick="show('h-expenses'); renderHExpenses(); closeSidebarOnMobile()">▣ <span>H.Expenses</span></button>
+    <button class="ve-side-link" onclick="show('est'); closeSidebarOnMobile()">＋ <span>Estimates</span></button>
+    <button class="ve-side-link" onclick="show('inv'); closeSidebarOnMobile()">▤ <span>Invoices</span></button>
+    <button class="ve-side-link" onclick="show('orders'); closeSidebarOnMobile()">▧ <span>Orders</span></button>
+    <button class="ve-side-link" onclick="show('paid'); closeSidebarOnMobile()">₹ <span>Paid Payments</span></button>
+    <button class="ve-side-link" onclick="show('exp'); closeSidebarOnMobile()">▣ <span>Expenses</span></button>
+    <button class="ve-side-link" onclick="show('payments'); closeSidebarOnMobile()">⇄ <span>Payments</span></button>
+  </div>
+  <div class="ve-sidebar-group">
+    <div class="ve-sidebar-heading">SITE WORK</div>
+    <button class="ve-side-link" onclick="show('meas'); closeSidebarOnMobile()">⌗ <span>Measurements</span></button>
+    <button class="ve-side-link" onclick="show('survey'); closeSidebarOnMobile()">⌖ <span>Survey</span></button>
+    <button class="ve-side-link" onclick="show('drawing'); closeSidebarOnMobile()">▱ <span>Drawing</span></button>
+    <button class="ve-side-link" onclick="show('daily'); closeSidebarOnMobile()">☷ <span>Daily Reports</span></button>
+    <button class="ve-side-link" onclick="show('labor'); closeSidebarOnMobile()">♙ <span>Labor Attendance</span></button>
+  </div>
+  <div class="ve-sidebar-group">
+    <div class="ve-sidebar-heading">TOOLS</div>
+    <button class="ve-side-link" type="button" onclick="openContactsDirectory(); closeSidebarOnMobile()">♙ <span>Contacts / VCF</span></button>
+    <button class="ve-side-link" onclick="openSignatureModal(); closeSidebarOnMobile()">✍ <span>Signature</span></button>
+    <button class="ve-side-link" onclick="exportToExcel(); closeSidebarOnMobile()">⇩ <span>Export Excel</span></button>
+    <label class="ve-import-label">⇧ <span>Import Excel</span><input type="file" accept=".xlsx" onchange="importFromExcel(event)"></label>
+  </div>
+  <div class="ve-sidebar-footer">Welcome Vaibhav Enterprises</div>
+</aside>
+
 
 
 
@@ -1126,6 +1175,11 @@ table td{border-color:#2b4058!important}
       <div class="home-live-badge"><span></span> LIVE OVERVIEW</div>
     </div> 
     
+    <div class="ve-fy-filter">
+      <label for="ve-financial-year">Financial Year</label>
+      <select id="ve-financial-year" onchange="updateHomeSummary()"></select>
+    </div>
+
     <div id="summary-cards" class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
         <div id="total-invoice-card" class="card-summary bg-blue-600">
             <p>Total Invoice</p>
@@ -1846,9 +1900,7 @@ table td{border-color:#2b4058!important}
   </div>
 
   <div class="mb-2">
-    <label class="muted">Date</label>
-    <input id="ord-date" type="date" class="w-full p-2 border rounded">
-  
+
 
   
 
@@ -2824,6 +2876,75 @@ renderSavedLaborByInvoice();
  * 🛠️ UTILITY & UI HELPERS
  * ------------------------------------------------------------- */
 
+
+function toggleVESidebar(){
+  const mobile = window.matchMedia('(max-width: 767px)').matches;
+  if(mobile){
+    document.body.classList.toggle('ve-sidebar-open');
+    const opened=document.body.classList.contains('ve-sidebar-open');
+    document.getElementById('veSidebarToggle').textContent=opened?'<':'>';
+    document.getElementById('veSidebarToggle').setAttribute('aria-expanded',String(opened));
+  }else{
+    document.body.classList.toggle('ve-sidebar-collapsed');
+    const opened=!document.body.classList.contains('ve-sidebar-collapsed');
+    document.getElementById('veSidebarToggle').textContent=opened?'<':'>';
+    document.getElementById('veSidebarToggle').setAttribute('aria-expanded',String(opened));
+  }
+}
+function closeVESidebar(){
+  document.body.classList.remove('ve-sidebar-open');
+  document.getElementById('veSidebarToggle').textContent='>';
+  document.getElementById('veSidebarToggle').setAttribute('aria-expanded','false');
+}
+function closeSidebarOnMobile(){
+  if(window.matchMedia('(max-width: 767px)').matches) closeVESidebar();
+}
+function initVEFinancialYear(){
+  const select=document.getElementById('ve-financial-year');
+  if(!select || select.options.length) return;
+  const now=new Date();
+  const currentStart=now.getMonth()>=3?now.getFullYear():now.getFullYear()-1;
+  for(let y=currentStart;y>=currentStart-7;y--){
+    const value=String(y);
+    const label=y+'-'+String(y+1).slice(-2);
+    const option=document.createElement('option');
+    option.value=value; option.textContent=label;
+    select.appendChild(option);
+  }
+  select.value=String(currentStart);
+}
+function veDateInFinancialYear(dateValue, fyStart){
+  if(!dateValue) return false;
+  const raw=String(dateValue).trim();
+  let d;
+  const iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(iso) d=new Date(Number(iso[1]),Number(iso[2])-1,Number(iso[3]));
+  else {
+    const m=raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if(m) d=new Date(Number(m[3]),Number(m[2])-1,Number(m[1]));
+    else d=new Date(raw);
+  }
+  if(!d || isNaN(d.getTime())) return false;
+  const start=new Date(Number(fyStart),3,1);
+  const end=new Date(Number(fyStart)+1,3,1);
+  return d>=start && d<end;
+}
+function veFilterExpensesForFY(records, fyStart){
+  let total=0;
+  (records||[]).forEach(rec=>{
+    const dates=String(rec.date||'').split(',').map(x=>x.trim());
+    const qtys=String(rec.quantity||'').split(',').map(x=>parseFloat(x)||0);
+    const rates=String(rec.rate||'').split(',').map(x=>parseFloat(x)||0);
+    const amounts=String(rec.amount||'').split(',').map(x=>parseFloat(x)||0);
+    dates.forEach((date,i)=>{
+      if(veDateInFinancialYear(date,fyStart)){
+        const computed=(qtys[i]||0)*(rates[i]||0);
+        total+=computed || amounts[i] || (dates.length===1?(parseFloat(rec.amount)||0):0);
+      }
+    });
+  });
+  return total;
+}
 function show(id) {
   // Hide all tab-content sections (including home, estimate, etc.)
   document.querySelectorAll('.tab-content, .card').forEach(c => c.style.display = 'none');
@@ -2839,6 +2960,8 @@ function show(id) {
     }
     renderDailyActivity(dateInput?.value || '');
   }
+
+  closeSidebarOnMobile();
 
   // Scroll to top for better UX
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2918,9 +3041,12 @@ function recordMatchesInvoice(record, invoiceId) {
 }
 
 function updateHomeSummary(invoiceId = "") {
-  let invoices = DATA.invoices || [];
+  initVEFinancialYear();
+  const now = new Date();
+  const fyStart = document.getElementById('ve-financial-year')?.value || String(now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear()-1);
+  let invoices = (DATA.invoices || []).filter(i => veDateInFinancialYear(i.date || i.invoiceDate || i.createdAt, fyStart));
   let expenses = DATA.expenses || [];
-  let payments = DATA.payments || [];
+  let payments = (DATA.payments || []).filter(p => veDateInFinancialYear(p.date || p.paymentDate || p.createdAt, fyStart));
 
   if (invoiceId && invoiceId !== "ALL") {
     const aliases = getInvoiceAliases(invoiceId);
@@ -2930,9 +3056,8 @@ function updateHomeSummary(invoiceId = "") {
   }
 
   const invoiceTotal = getInvoiceTotal(invoices);
-  const expenseTotal = getExpenseTotal(expenses);
+  const expenseTotal = veFilterExpensesForFY(expenses, fyStart);
   const receivedTotal = getReceivedTotal(payments);
-  // Expenses मधील Amount हीच Paid Amount आहे.
   const paidPaymentTotal = expenseTotal;
   const profitTotal = invoiceTotal - expenseTotal;
 
@@ -2942,7 +3067,6 @@ function updateHomeSummary(invoiceId = "") {
   el('total-paid-amount').textContent = "₹ " + paidPaymentTotal.toFixed(2);
   el('total-profit-amount').textContent = "₹ " + profitTotal.toFixed(2);
 }
-
 
 
 /* ---------- Number to Words (Indian Rupees) ---------- */
@@ -4430,7 +4554,9 @@ async function exportEstimatePDF(recordOverride = null, returnBlob = false) {
       <div class="words"><b>${esc(T["In words"])}:</b> ${esc(words)}</div>
       <div class="sign">${esc(T["Thank You For"])}<br><br><b>${esc(company[0] || cname)}</b></div>
       <div class="footer">${esc(T["Thank you for connecting with"])} ${esc(company[0] || cname)}${company[2] ? ' | ' + esc(company[2]) : ''}</div>
-      <script>window.onload=async()=>{try{if(document.fonts&&document.fonts.ready)await document.fonts.ready;}catch(e){}setTimeout(()=>window.print(),1200)};<\/script></body></html>`;
+      <script>window.onload=async()=>{try{if(document.fonts&&document.fonts.ready)await document.fonts.ready;}catch(e){}setTimeout(()=>window.print(),1200)};<\/script>
+
+</body></html>`;
     const win = window.open("", "_blank");
     if (!win) throw new Error("Popup blocked. Please allow popups for this site.");
     const renderHtml = returnBlob ? html.replace(/<script>window\.onload=[\s\S]*?<\/script>/i, "") : html;
@@ -4907,6 +5033,9 @@ ${(() => {
         </div>
       </td></tr>
     </table>
+
+
+
 
 </body>
   </html>
@@ -5573,7 +5702,10 @@ ${
       </tr>
     </table>
 
-  </body>
+  
+
+
+</body>
   </html>
   `);
 
@@ -6750,33 +6882,8 @@ function saveExpenses() {
 
    
 
-// 🔒 SMART BLOCK FOR ALL CATEGORY VIEW
-if (!selDate && !selCat) {
-
-  const existing = DATA.expenses.find(e => e.invoiceNo === invoiceNo);
-
-  if (existing) {
-
-    // 🔎 check: user added any NEW row?
-    let hasNewEntry = false;
-
-    document.querySelectorAll("#exp-rows .expense-row").forEach(row => {
-      const name = row.querySelector(".exp-name").value.trim();
-      const amount = parseFloat(row.querySelector(".exp-amount").value) || 0;
-
-      // new row has data → allow save
-      if (name && amount > 0) {
-        hasNewEntry = true;
-      }
-    });
-
-    // ❌ only block if NO new entry
-    if (!hasNewEntry) {
-      alert("ℹ️ All Category view मधून थेट Save करू नका. New entry add करा किंवा filter वापरा.");
-      return;
-    }
-  }
-}
+// All view मध्ये unchanged Save किंवा Delete नंतर रिकामे form Save करणे मान्य आहे.
+// खालील merge logic जुनी नोंद update/delete करेल; auto-source rows वेगळेच राहतील.
 
 
 
@@ -6799,13 +6906,26 @@ if (!selDate && !selCat) {
     }
   });
 
-  /* 🔴 Validation */
-  if (items.length === 0 && !selDate) {
-    alert("Please add at least one expense item.");
+  const existing = DATA.expenses.find(e => e.invoiceNo === invoiceNo && !['order','labor'].includes(e.source));
+
+  /* 🔴 Validation
+     If an existing manual expense was intentionally cleared, allow the
+     empty item list through so the merge logic can remove the saved record.
+     Still block an empty save when there is no existing record to update.
+  */
+  if (items.length === 0 && !selDate && !existing) {
+    // No manual expense exists (or only Labor/Order auto rows were displayed).
+    // Treat Save as a valid no-op instead of showing a validation error.
+    saveData();
+    el("exp-rows").innerHTML = "";
+    el("exp-total").textContent = "0.00";
+    renderExpensesList(invoiceNo);
+    renderInvoiceProfits();
+    if (typeof updateHomeSummary === 'function') updateHomeSummary();
+    expenseIdToEdit = null;
+    alert("✅ Expenses Updated Successfully");
     return;
   }
-
-  const existing = DATA.expenses.find(e => e.invoiceNo === invoiceNo);
 
   if (existing) {
     // १. जुन्या डेटाचे तुकडे करा
@@ -6824,7 +6944,10 @@ if (!selDate && !selCat) {
     oldDates.forEach((d, i) => {
       let isMatched = false;
       
-      if (selDate && selCat) {
+      if (!selDate && !selCat) {
+        // All view means the visible manual list is the complete replacement set.
+        isMatched = true;
+      } else if (selDate && selCat) {
         if (d === selDate && oldCats[i] === selCat) isMatched = true;
       } else if (selDate) {
         if (d === selDate) isMatched = true;
@@ -6973,6 +7096,12 @@ function renderExpensesList(invoiceNo = "") {
       tbody.appendChild(tr);
     });
 
+  const invoiceExpenseTotal = (DATA.expenses || [])
+    .filter(e => recordMatchesInvoice(e, invoiceNo))
+    .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  const totalNode = el('exp-total');
+  if (totalNode) totalNode.textContent = invoiceExpenseTotal.toFixed(2);
+
   renderInvoiceProfits();
   updateHomeSummary();
 }
@@ -7091,9 +7220,13 @@ function populateInvoiceSelects() {
     if (orderSelect) {
         const currentVal = orderSelect.value;
         orderSelect.innerHTML = '<option value="">-- Select Order ID --</option>';
-        (DATA.orders || []).sort((a, b) => b.id.localeCompare(a.id)).forEach(ord => {
-            orderSelect.innerHTML += `<option value="${ord.id}">${ord.id} - ${ord.client}</option>`;
-        });
+        const selectedInvoice = el('pp-invno')?.value || '';
+        if (selectedInvoice) {
+            const aliases = typeof getInvoiceAliases === 'function' ? getInvoiceAliases(selectedInvoice) : new Set([String(selectedInvoice)]);
+            (DATA.orders || []).filter(ord => [ord.invoiceId,ord.invoiceNo,ord.invoice,ord.invoiceNumber].some(v => v != null && aliases.has(String(v).trim()))).sort((a, b) => String(b.id).localeCompare(String(a.id), undefined, {numeric:true})).forEach(ord => {
+                orderSelect.innerHTML += `<option value="${ord.id}">${ord.id} - ${ord.merchantName || ord.client || 'Order'}</option>`;
+            });
+        }
         orderSelect.value = currentVal;
     }
 }
@@ -8825,8 +8958,10 @@ function addOrderRow(data = {}) {
   const unit = data.unit || '';
   const rate = data.rate || 0;
   const amount = (qty * rate).toFixed(2);
+  const itemDate = data.date || new Date().toISOString().slice(0,10);
 
   row.innerHTML = `
+    <input type="date" class="ord-item-date p-2 border rounded col-span-2 sm:col-span-1" value="${itemDate}" aria-label="Item Date">
     <input list="materials" class="ord-part w-full p-2 border rounded col-span-2 lg:col-span-2" placeholder="Particular" value="${part}">
     
     <select class="ord-category p-2 border rounded col-span-2 sm:col-span-1 lg:col-span-1">
@@ -8869,7 +9004,7 @@ function addOrderRow(data = {}) {
 function saveOrder() {
   const filterDate = el('exp-filter-date')?.value || '';
   const invoiceNo = el("exp-invoice-select").value;
-  const date = el('ord-date').value;
+  const date = ''; // प्रत्येक Order Item ची तारीख स्वतंत्रपणे सेव्ह होते.
   const client = el('ord-client').value.trim();
   const work = el('ord-work').value.trim();
   const status = el('order-status').value.trim();
@@ -8883,6 +9018,7 @@ function saveOrder() {
 
   const items = [];
   document.querySelectorAll('#order-items > .order-row').forEach(r => {
+    const itemDate = r.querySelector('.ord-item-date')?.value || '';
     const part = r.querySelector('.ord-part').value.trim();
     const category = r.querySelector('.ord-category').value.trim();
     const qty = parseFloat(r.querySelector('.ord-qty').value) || 0;
@@ -8890,7 +9026,7 @@ function saveOrder() {
     const rate = parseFloat(r.querySelector('.ord-rate').value) || 0;
     const amount = parseFloat(r.querySelector('.ord-amt').textContent) || 0;
 
-    if (part) items.push({ part, category, qty, unit, rate, amount: amount.toFixed(2) });
+    if (part) items.push({ part, category, qty, unit, rate, amount: amount.toFixed(2), date: itemDate });
   });
 
   if (!items.length) return alert("कमीत कमी एक item add करा.");
@@ -8903,7 +9039,7 @@ function saveOrder() {
 
 const rec = {
   id,
-  date,
+  date: items.map(i => i.date).filter(Boolean).sort()[0] || date,
   client,
   work,
   status,
@@ -8983,7 +9119,7 @@ function renderOrders() {
 
         r.items.forEach(it => {
             html += `
-                <li>${it.part} - ${it.qty} ${it.unit} @ ₹${it.rate} = ₹${it.amount}</li>
+                <li>${formatDateToInput(it.date || r.date)} | ${it.part} - ${it.qty} ${it.unit} @ ₹${it.rate} = ₹${it.amount}</li>
             `;
         });
         
@@ -9020,7 +9156,6 @@ function loadOrder(id) {
   selectedOrderId = id;
   show('orders');
 
-  el('ord-date').value = formatDateToInput(rec.date);
   el('ord-client').value = rec.client || '';
   el('ord-work').value = rec.work || '';
   el('order-status').value = rec.status || '';
@@ -9030,7 +9165,7 @@ function loadOrder(id) {
   el('payment-status').value = rec.paymentStatus || '';
 
   el('order-items').innerHTML = '';
-  (rec.items || []).forEach(it => addOrderRow(it));
+  (rec.items || []).forEach(it => addOrderRow({...it, date: it.date || rec.date || ''}));
 }
 
 function shareOrder(orderId) {
@@ -9064,9 +9199,9 @@ function shareOrder(orderId) {
     // 🔥 "order" status → Rate आणि Amount नको
     (r.items || []).forEach(it => {
         if (hideDetails) {
-            lines.push(`• ${it.part} | Qty: ${it.qty} ${it.unit}`);
+            lines.push(`• ${it.date || r.date || '—'} | ${it.part} | Qty: ${it.qty} ${it.unit}`);
         } else {
-            lines.push(`• ${it.part} | Qty: ${it.qty} ${it.unit} | Rate: ₹${it.rate} | Amt: ₹${it.amount}`);
+            lines.push(`• ${it.date || r.date || '—'} | ${it.part} | Qty: ${it.qty} ${it.unit} | Rate: ₹${it.rate} | Amt: ₹${it.amount}`);
         }
     });
 
@@ -9110,7 +9245,8 @@ function syncReceivedOrdersToExpensesCombined() {
           unit: it.unit || "-",
           rate: it.rate || 0,
           amount: parseFloat(it.amount) || ((parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0)),
-          category: it.category || order.category || "Order Material"  // ✅ नवीन ओळ
+          category: it.category || order.category || "Order Material",
+          date: it.date || order.date || new Date().toISOString().slice(0, 10)
         }))
       };
 
@@ -9131,7 +9267,7 @@ function syncReceivedOrdersToExpensesCombined() {
         existingNames.includes(lowerName) &&
         existingQtys.includes(String(it.qty)) &&
         existingRates.includes(String(it.rate)) &&
-        existingDates.includes(newData.date);
+        existingDates.includes(it.date || newData.date);
 
     if (!alreadyExists) {
         existingNames.push(lowerName);
@@ -9139,7 +9275,7 @@ function syncReceivedOrdersToExpensesCombined() {
         existingUnits.push(it.unit);
         existingRates.push(it.rate);
         existingCats.push(it.category || newData.category);
-        existingDates.push(newData.date);
+        existingDates.push(it.date || newData.date);
         existingBanks.push('Cash');
     }
 });
@@ -9167,7 +9303,7 @@ function syncReceivedOrdersToExpensesCombined() {
         DATA.expenses.push({
     id: 'EXP-' + String(++DATA.counters.exp).padStart(6, '0'),
     invoiceNo,
-    date: newData.date,
+    date: newData.items.map(i => i.date || newData.date).join(', '),
     category: newData.items.map(i => i.category).join(', '),
     bank: newData.items.map(() => 'Cash').join(', '),
     name: newData.items.map(i => i.name).join(', '),
@@ -9327,7 +9463,7 @@ function transferOrderToExpenses(orderId) {
       banks.push('Cash');
 
       // ⭐⭐⭐ MOST IMPORTANT FIX ⭐⭐⭐
-      dates.push(order.date);
+      dates.push(it.date || order.date || '');
     });
 
     existing.name = names.join(', ');
@@ -9359,7 +9495,7 @@ function transferOrderToExpenses(orderId) {
       invoiceNo,
 
       // ⭐⭐⭐ EACH ITEM HAS DATE ⭐⭐⭐
-      date: items.map(() => order.date).join(', '),
+      date: items.map(i => i.date || order.date || '').join(', '),
 
       category: items.map(i => i.category || "Order Material").join(', '),
       bank: items.map(() => 'Cash').join(', '),
@@ -9397,7 +9533,7 @@ function updateExpenseFromOrder(order) {
 
   const items = order.items || [];
 
-  exp.date = order.date;
+  exp.date = items.map(i => i.date || order.date || '').join(', ');
   exp.category = items.map(i => i.category || "Order Material").join(', ');
   exp.bank = items.map(() => 'Cash').join(', ');
   exp.name = items.map(i => i.part).join(', ');
@@ -9777,7 +9913,8 @@ function handleInvoiceSelectInPaid(invNo) {
     const orderSelect = el('pp-order-id');
     orderSelect.innerHTML = '<option value="">-- Select Order ID --</option>';
     if (invNo) {
-      (DATA.orders || []).filter(o => (o.invoiceId || o.invoiceNo) === invNo).forEach(o => {
+      const aliases = typeof getInvoiceAliases === 'function' ? getInvoiceAliases(invNo) : new Set([String(invNo)]);
+      (DATA.orders || []).filter(o => [o.invoiceId, o.invoiceNo, o.invoice, o.invoiceNumber].some(v => v != null && aliases.has(String(v).trim()))).forEach(o => {
         const opt = document.createElement('option');
         opt.value = o.id;
         opt.textContent = `${o.id} - ${o.merchantName || o.name || 'Order'}`;
@@ -9895,6 +10032,28 @@ function renderPaidPayments() {
       ${invoiceExpenses.length ? `<div class="overflow-x-auto mt-2"><table class="w-full text-left"><thead><tr><th class="p-1">Date</th><th class="p-1">Category</th><th class="p-1">Name / Material</th><th class="p-1">Amount</th></tr></thead><tbody>${invoiceExpenses.map(e => `<tr><td class="p-1">${String(e.date || '')}</td><td class="p-1">${String(e.category || '')}</td><td class="p-1">${String(e.name || '')}</td><td class="p-1 font-semibold">₹${money(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted mt-2">या Invoice साठी Expenses नोंद उपलब्ध नाही.</p>'}
     `;
     box.appendChild(expenseSection);
+
+    // Labor Attendance मधील प्रत्येक दिवसाचा Advance हा त्या तारखेचा Paid entry म्हणून दाखवा.
+    const attendanceAdvanceMap = new Map();
+    (DATA.labor || []).filter(l => {
+      const aliases = typeof getInvoiceAliases === 'function' ? getInvoiceAliases(selectedInvoice) : new Set([String(selectedInvoice)]);
+      return aliases.has(String(l.invno || '').trim());
+    }).forEach(person => {
+      (person.days || []).forEach(day => {
+        const amount = Number(day.advance) || 0;
+        if (amount <= 0 || !day.date) return;
+        const alreadyRecorded = (DATA.paidPayments || []).some(pp => recordMatchesInvoice(pp, selectedInvoice) && String(pp.name || '').trim().toLowerCase() === String(person.name || '').trim().toLowerCase() && String(pp.date || '') === String(day.date) && Number(pp.amount || 0) === amount);
+        if (alreadyRecorded) return;
+        const key = [String(person.name || 'Labor').trim().toLowerCase(), String(day.date), amount].join('|');
+        attendanceAdvanceMap.set(key, { name: person.name || 'Labor', category: person.category || 'Labor', date: day.date, amount, note: 'Labor Attendance Advance' });
+      });
+    });
+    const attendanceAdvances = [...attendanceAdvanceMap.values()].sort((a,b) => String(a.date).localeCompare(String(b.date)));
+    const attendancePaidTotal = attendanceAdvances.reduce((sum, x) => sum + x.amount, 0);
+    const attendanceSection = document.createElement('div');
+    attendanceSection.className = 'p-3 border rounded bg-gray-700 mb-3 text-sm';
+    attendanceSection.innerHTML = `<div class="font-bold text-lg text-yellow-300">Labor Attendance Advance Payments</div><div class="font-semibold mt-1">Total Attendance Advance: ₹${money(attendancePaidTotal)}</div>${attendanceAdvances.length ? `<div class="overflow-x-auto mt-2"><table class="w-full text-left"><thead><tr><th class="p-1">Date</th><th class="p-1">Labor</th><th class="p-1">Type</th><th class="p-1 text-right">Paid</th></tr></thead><tbody>${attendanceAdvances.map(x => `<tr><td class="p-1">${esc(x.date)}</td><td class="p-1">${esc(x.name)}</td><td class="p-1">Attendance Advance</td><td class="p-1 text-right">₹${money(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted mt-2">या Invoice साठी Labor Attendance Advance नाही.</p>'}`;
+    box.appendChild(attendanceSection);
 
     // Existing separately-entered payment history remains below this section.
     const groups = (DATA.paidPayments || [])
@@ -10024,7 +10183,6 @@ function renderVendorPaymentReport() {
   const qName = (el('pp-report-name')?.value || '').trim().toLowerCase();
   const qContact = (el('pp-report-contact')?.value || '').trim().toLowerCase();
   const invoiceSelect = el('pp-report-invoice');
-  const selectedInvoice = invoiceSelect?.value || '';
   if (invoiceSelect) {
     const current = invoiceSelect.value;
     const invoiceNos = new Set();
@@ -10032,7 +10190,7 @@ function renderVendorPaymentReport() {
     (DATA.orders||[]).forEach(x => { if(x.invoiceId) invoiceNos.add(String(x.invoiceId)); });
     (DATA.expenses||[]).forEach(x => { if(x.invoiceNo) invoiceNos.add(String(x.invoiceNo)); });
     (DATA.paidPayments||[]).forEach(x => { if(x.invoiceNo) invoiceNos.add(String(x.invoiceNo)); });
-    invoiceSelect.innerHTML = '<option value="">Select Invoice No. (Required)</option>' + [...invoiceNos].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(n=>`<option value="${String(n).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}">${String(n).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</option>`).join('');
+    invoiceSelect.innerHTML = '<option value="">Select Invoice No. (Required)</option>' + [...invoiceNos].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
     if ([...invoiceNos].includes(current)) invoiceSelect.value=current;
   }
   const activeInvoice = invoiceSelect?.value || '';
@@ -10040,19 +10198,41 @@ function renderVendorPaymentReport() {
   const categoryList=el('pp-category-options');
   if(categoryList){categoryList.innerHTML='';(DATA.categories||[]).forEach(cat=>{const opt=document.createElement('option');opt.value=cat;categoryList.appendChild(opt);});}
   const groups = new Map();
-  const addBill = (name, contact, category, partyType, amount, invoiceNo, orderId) => {
+  const addBill = (name, contact, category, partyType, amount, invoiceNo, orderId, date, itemName) => {
     if (!name) return;
-    const key = [name.toLowerCase(), String(category||'').toLowerCase(), String(partyType||'').toLowerCase()].join('|');
-    if (!groups.has(key)) groups.set(key, {name, contact:contact||'', category:category||'Other', partyType:partyType||'Other', bill:0, invoiceNos:new Set(), orderIds:new Set()});
-    const g=groups.get(key); g.bill += Number(amount)||0; if(contact&&!g.contact)g.contact=contact; if(invoiceNo)g.invoiceNos.add(invoiceNo); if(orderId)g.orderIds.add(orderId);
+    const groupCategory = partyType === 'Merchant' ? 'Merchant Items' : (category||'Other');
+    const key = [name.toLowerCase(), partyType === 'Merchant' ? '' : String(category||'').toLowerCase(), String(partyType||'').toLowerCase()].join('|');
+    if (!groups.has(key)) groups.set(key, {name, contact:contact||'', category:groupCategory, categories:new Set(), partyType:partyType||'Other', bill:0, bills:[], invoiceNos:new Set(), orderIds:new Set()});
+    const g=groups.get(key); g.categories.add(category||groupCategory); const value=Number(amount)||0; g.bill += value;
+    g.bills.push({date:date||'', amount:value, item:itemName||category||'Bill', ref:orderId||invoiceNo||''});
+    if(contact&&!g.contact)g.contact=contact; if(invoiceNo)g.invoiceNos.add(invoiceNo); if(orderId)g.orderIds.add(orderId);
   };
-  // Order bills are the authoritative merchant bills. A transferred order is not added twice.
+  // Order item bills are authoritative; use the date stored on each item.
   (DATA.orders||[]).filter(o => String(o.invoiceId||'') === activeInvoice).forEach(o => {
-    const amount=(o.items||[]).reduce((sum,it)=>sum+(Number(it.amount)||0),0);
-    addBill(o.merchantName||o.name, o.merchantContact||o.contact, o.category||'Order Material', 'Merchant', amount, o.invoiceId, o.id);
+    (o.items||[]).forEach(it => addBill(o.merchantName||o.name, o.merchantContact||o.contact, it.category||o.category||'Order Material', 'Merchant', it.amount, o.invoiceId, o.id, it.date||o.date, it.part||it.name));
   });
-  // Expense entries provide category-wise Contractor / Labor / Other bills.
-  (DATA.expenses||[]).filter(exp => String(exp.invoiceNo||'') === activeInvoice).forEach(exp => {
+  // Resolve invoice aliases before using them for Labor Attendance filtering.
+  const invoiceAliases = typeof getInvoiceAliases === 'function' ? getInvoiceAliases(activeInvoice) : new Set([String(activeInvoice)]);
+  // Labor bills are rebuilt from original attendance days (not the consolidated expense summary),
+  // so half-days and Total Days match exactly and do not create a false extra full-day bill.
+  const laborDayMap = new Map();
+  (DATA.labor || []).filter(l => invoiceAliases.has(String(l.invno || '').trim())).forEach(person => {
+    (person.days || []).forEach(day => {
+      if (!day.date) return;
+      const key = `${String(person.name || 'Labor').trim().toLowerCase()}|${String(day.date)}`;
+      laborDayMap.set(key, { person, day });
+    });
+  });
+  laborDayMap.forEach(({person,day}) => {
+    const units = ({P:1,PP:2,P1Q:1.25,P1H:1.5,H:0.5}[String(day.status || '').toUpperCase()] || 0);
+    const rate = Number(person.rate) || 0;
+    const category = String(person.category || 'Labor').trim() || 'Labor';
+    if (units > 0 && rate > 0) addBill(person.name || 'Labor', '', category, 'Labor', units * rate, activeInvoice, '', day.date, 'Attendance');
+    const transport = Number(day.transport) || 0;
+    if (transport > 0) addBill((person.name || 'Labor') + ' Transport', '', category, 'Labor', transport, activeInvoice, '', day.date, 'Transport');
+  });
+  // Expense entries provide Contractor / Other bills, except order-linked and Labor-generated rows.
+  (DATA.expenses||[]).filter(exp => String(exp.invoiceNo||'') === activeInvoice && !exp.orderId && exp.source!=='order' && exp.source!=='labor').forEach(exp => {
     const dates=String(exp.date||'').split(',').map(x=>x.trim());
     const names=String(exp.name||'').split(',').map(x=>x.trim());
     const cats=String(exp.category||'').split(',').map(x=>x.trim());
@@ -10060,36 +10240,51 @@ function renderVendorPaymentReport() {
     const rates=String(exp.rate||'').split(',').map(x=>x.trim());
     names.forEach((name,i)=>{
       if(!name)return;
-      const category=cats[i]||'Other';
-      const normalized=category.toLowerCase();
+      const category=cats[i]||'Other'; const normalized=category.toLowerCase();
       const partyType=/labor|मजूर|कामगार/.test(normalized)?'Labor':(/contractor|rcc|electrical|plumbing|painting|civil/.test(normalized)?'Contractor':'Other');
-      const amount=(Number(qtys[i])||0)*(Number(rates[i])||0);
-      // Legacy expense rows that are explicitly linked to an order are represented by the order above.
-      if(exp.orderId) return;
-      addBill(name, '', category, partyType, amount, exp.invoiceNo, '');
+      addBill(name, '', category, partyType, (Number(qtys[i])||0)*(Number(rates[i])||0), exp.invoiceNo, '', dates[i], name);
     });
   });
-  const payments=(DATA.paidPayments||[]).filter(p => String(p.invoiceNo||'') === activeInvoice);
+  const payments=(DATA.paidPayments||[]).filter(p => [p.invoiceNo,p.invoiceId,p.invoice].some(v => v != null && invoiceAliases.has(String(v).trim())));
+  // Attendance advance entries are actual payments and must reduce the Labor balance on their own dates.
+  const attendanceAdvanceMap = new Map();
+  (DATA.labor || []).filter(l => invoiceAliases.has(String(l.invno || '').trim())).forEach(person => {
+    (person.days || []).forEach(day => {
+      const amount = Number(day.advance) || 0;
+      if (amount <= 0 || !day.date) return;
+      const name = String(person.name || 'Labor').trim();
+      const alreadyRecorded = payments.some(pp => String(pp.name || '').trim().toLowerCase() === name.toLowerCase() && String(pp.date || '') === String(day.date) && Number(pp.amount || 0) === amount);
+      if (alreadyRecorded) return;
+      const category = String(person.category || 'Labor').trim() || 'Labor';
+      const key = [name.toLowerCase(), String(day.date), amount].join('|');
+      attendanceAdvanceMap.set(key, { invoiceNo: activeInvoice, orderId: '', name, labor: category, partyType: 'Labor', contact: '', date: day.date, amount, note: 'Labor Attendance Advance', bank: 'Attendance' });
+    });
+  });
+  const attendancePayments = [...attendanceAdvanceMap.values()];
   const rows=[];
   groups.forEach(g=>{
     if(qName && !g.name.toLowerCase().includes(qName)) return;
-    const matches=payments.filter(p=>{
-      const sameName=String(p.name||'').toLowerCase()===g.name.toLowerCase();
+    const matches=[...payments, ...attendancePayments].filter(p=>{
+      const sameName=String(p.name||'').trim().toLowerCase()===g.name.trim().toLowerCase();
       const sameCategory=String(p.labor||'').toLowerCase()===String(g.category||'').toLowerCase();
       const sameOrder=g.orderIds.size && g.orderIds.has(p.orderId);
-      return sameOrder || (sameName && (sameCategory || !g.category));
+      return sameOrder || (sameName && (sameCategory || g.partyType === 'Merchant' || !g.category));
     });
     const contactValue = g.contact || (matches.find(p=>p.contact)?.contact || '');
     if(qContact && !String(contactValue).toLowerCase().includes(qContact)) return;
     g.contact = contactValue;
     const paid=matches.reduce((sum,p)=>sum+(Number(p.amount)||0),0);
     const balance=Math.max(0,g.bill-paid);
-    rows.push({g, matches, paid, balance});
+    const events=[...g.bills.map(b=>({...b,type:'bill'})),...matches.map(p=>({date:p.date||'',amount:Number(p.amount)||0,type:'paid',item:p.note||'Payment',ref:p.bank||'Cash'}))]
+      .sort((a,b)=>String(a.date).localeCompare(String(b.date)) || (Number(a.type!=='bill')-Number(b.type!=='bill')));
+    let running=0;
+    const ledger=events.map(ev=>{running += ev.type==='bill'?ev.amount:-ev.amount;return {...ev,balance:running};});
+    rows.push({g,matches,paid,balance,ledger});
   });
   if(!rows.length){box.innerHTML='<p class="text-sm text-gray-500">No matching Merchant / Contractor / Labor records.</p>';return;}
-  box.innerHTML=rows.map(({g,matches,paid,balance})=>{
-    const history=matches.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(p=>`<li>${esc(formatDateToInput(p.date))} — ₹${money(p.amount)} (${esc(p.note||'Payment')}) | ${esc(p.bank||'Cash')}</li>`).join('');
-    return `<div class="p-3 border rounded bg-gray-800 text-sm mb-2"><div class="font-bold">${esc(g.name)} <span class="text-yellow-300">(${esc(g.partyType)})</span></div><div>Category: ${esc(g.category)} | Contact: ${esc(g.contact||'—')}</div><div>Bill: ₹${money(g.bill)} | Paid: ₹${money(paid)} | Balance: ₹${money(balance)}</div><div class="mt-2 font-semibold">Payment Dates</div><ul class="list-disc list-inside">${history||'<li>No payments recorded</li>'}</ul><div class="text-xs mt-1">Invoices / Orders: ${esc([...g.invoiceNos,...g.orderIds].join(', ')||'—')}</div></div>`;
+  box.innerHTML=rows.map(({g,matches,paid,balance,ledger})=>{
+    const history=ledger.map(ev=>`<tr><td class="p-1">${esc(formatDateToInput(ev.date)||'—')}</td><td class="p-1">${ev.type==='bill'?'Bill':'Paid'}</td><td class="p-1">${esc(ev.item||'—')}</td><td class="p-1 text-right">₹${money(ev.amount)}</td><td class="p-1 text-right">₹${money(Math.max(0,ev.balance))}</td></tr>`).join('');
+    return `<div class="p-3 border rounded bg-gray-800 text-sm mb-2"><div class="font-bold">${esc(g.name)} <span class="text-yellow-300">(${esc(g.partyType)})</span></div><div>Category: ${esc([...g.categories].join(', ') || g.category)} | Contact: ${esc(g.contact||'—')}</div><div>Bill: ₹${money(g.bill)} | Paid: ₹${money(paid)} | Balance: ₹${money(balance)}</div><div class="mt-2 font-semibold">Date-wise Bill / Payment / Balance</div><div style="overflow-x:auto"><table class="w-full text-xs"><thead><tr><th class="text-left">Date</th><th class="text-left">Type</th><th class="text-left">Item / Note</th><th class="text-right">Amount</th><th class="text-right">Running Balance</th></tr></thead><tbody>${history}</tbody></table></div><div class="text-xs mt-1">Invoices / Orders: ${esc([...g.invoiceNos,...g.orderIds].join(', ')||'—')}</div></div>`;
   }).join('');
 }
 
@@ -10102,17 +10297,24 @@ function exportVendorPaymentReportPDF() {
   const selectedInvoice = el('pp-report-invoice')?.value || '';
   if (!selectedInvoice) return alert('PDF काढण्यासाठी आधी Invoice No. निवडा.');
   const mt=(v,q)=>!q||String(v||'').toLowerCase().includes(q);
-  const orders=(DATA.orders||[]).filter(o=>String(o.invoiceId||'')===selectedInvoice&&mt(o.merchantName||o.name,qName)&&mt(o.merchantContact||o.contact,qContact));
-  const payments=(DATA.paidPayments||[]).filter(p=>String(p.invoiceNo||'')===selectedInvoice&&mt(p.name,qName)&&mt(p.contact,qContact));
+  const invoiceAliases = typeof getInvoiceAliases === 'function' ? getInvoiceAliases(selectedInvoice) : new Set([String(selectedInvoice)]);
+  const orders=(DATA.orders||[]).filter(o=>[o.invoiceId,o.invoiceNo,o.invoice,o.invoiceNumber].some(v=>v!=null&&invoiceAliases.has(String(v).trim()))&&mt(o.merchantName||o.name,qName)&&mt(o.merchantContact||o.contact,qContact));
+  const payments=(DATA.paidPayments||[]).filter(p=>[p.invoiceNo,p.invoiceId,p.invoice].some(v=>v!=null&&invoiceAliases.has(String(v).trim()))&&mt(p.name,qName)&&mt(p.contact,qContact));
+  const attendancePayments=[];
+  (DATA.labor||[]).filter(l=>invoiceAliases.has(String(l.invno||'').trim())&&mt(l.name,qName)).forEach(l=>(l.days||[]).forEach(d=>{const a=Number(d.advance)||0;const exists=payments.some(p=>String(p.name||'').trim().toLowerCase()===String(l.name||'').trim().toLowerCase()&&String(p.date||'')===String(d.date||'')&&Number(p.amount||0)===a);if(a>0&&d.date&&!exists)attendancePayments.push({date:d.date,invoiceNo:selectedInvoice,name:l.name,labor:l.category||'Labor',amount:a,note:'Labor Attendance Advance',bank:'Attendance',contact:''});}));
+  const allPayments=[...payments,...attendancePayments];
   const expenses=[];
-  (DATA.expenses||[]).filter(e=>String(e.invoiceNo||'')===selectedInvoice).forEach(e=>{
-    // Order-linked expenses already appear from DATA.orders; skip them to prevent duplicate bill/material rows.
-    if (e.orderId || e.source === 'order') return;
+  const laborPdfDayMap=new Map();
+  (DATA.labor||[]).filter(l=>invoiceAliases.has(String(l.invno||'').trim())).forEach(l=>(l.days||[]).forEach(d=>{if(d.date)laborPdfDayMap.set(`${String(l.name||'Labor').trim().toLowerCase()}|${d.date}`,{l,d});}));
+  laborPdfDayMap.forEach(({l,d})=>{const units=({P:1,PP:2,P1Q:1.25,P1H:1.5,H:0.5}[String(d.status||'').toUpperCase()]||0);const rate=Number(l.rate)||0;if(units>0&&rate>0&&mt(l.name,qName))expenses.push({name:l.name,qty:units,unit:'Day',amount:units*rate,date:d.date,invoice:selectedInvoice});const transport=Number(d.transport)||0;if(transport>0&&mt(l.name,qName))expenses.push({name:String(l.name||'Labor')+' Transport',qty:1,unit:'Trip',amount:transport,date:d.date,invoice:selectedInvoice});});
+  (DATA.expenses||[]).filter(e=>[e.invoiceNo,e.invoiceId,e.invoice].some(v=>v!=null&&invoiceAliases.has(String(v).trim()))).forEach(e=>{
+    // Order-linked and labor-generated expenses already appear from their source records; skip duplicates.
+    if (e.orderId || e.source === 'order' || e.source === 'labor') return;
     const names=String(e.name||'').split(',').map(x=>x.trim()), qty=String(e.quantity||'').split(',').map(x=>x.trim()), unit=String(e.unit||'').split(',').map(x=>x.trim()), rate=String(e.rate||'').split(',').map(x=>x.trim()), dates=String(e.date||'').split(',').map(x=>x.trim());
     names.forEach((n,i)=>{if(n&&mt(n,qName))expenses.push({name:n,qty:qty[i],unit:unit[i],amount:(Number(qty[i])||0)*(Number(rate[i])||0),date:dates[i],invoice:e.invoiceNo});});
   });
-  if(!orders.length&&!expenses.length&&!payments.length)return alert('या Merchant साठी Report Data सापडला नाही.');
-  const party=orders[0]?.merchantName||payments[0]?.name||expenses[0]?.name||'Merchant';
+  if(!orders.length&&!expenses.length&&!allPayments.length)return alert('या Merchant साठी Report Data सापडला नाही.');
+  const party=orders[0]?.merchantName||allPayments[0]?.name||expenses[0]?.name||'Merchant';
   let y=15,bill=0,paid=0;
   doc.setFontSize(16);doc.setFont(undefined,'bold');doc.text('Vaibhav Enterprises',105,y,{align:'center'});y+=8;
   doc.setFontSize(12);doc.text('Merchant Payment & Balance Report',105,y,{align:'center'});y+=9;
@@ -10120,11 +10322,11 @@ function exportVendorPaymentReportPDF() {
   doc.setFont(undefined,'bold');doc.text('Bill / Material Details',10,y);y+=7;
   doc.text('Date',10,y);doc.text('Invoice / Order',38,y);doc.text('Material',88,y);doc.text('Qty',145,y);doc.text('Amount',172,y);y+=5;doc.line(10,y,200,y);y+=6;
   const billRow=(date,ref,mat,qty,amount)=>{if(y>270){doc.addPage();y=15;}doc.setFont(undefined,'normal');doc.text(String(date||'—').slice(0,10),10,y);doc.text(String(ref||'—').slice(0,23),38,y);doc.text(String(mat||'—').slice(0,25),88,y);doc.text(String(qty||'').slice(0,15),145,y);doc.text(money(amount),172,y);y+=7;bill+=Number(amount)||0;};
-  orders.forEach(o=>(o.items||[]).forEach(it=>billRow(o.date,`${o.invoiceId||'—'} / ${o.id||'—'}`,it.part,`${it.qty||''} ${it.unit||''}`,it.amount)));
+  orders.forEach(o=>(o.items||[]).forEach(it=>billRow(it.date||o.date,`${o.invoiceId||'—'} / ${o.id||'—'}`,it.part,`${it.qty||''} ${it.unit||''}`,it.amount)));
   expenses.forEach(e=>billRow(e.date,e.invoice,e.name,`${e.qty||''} ${e.unit||''}`,e.amount));
   y+=4;if(y>260){doc.addPage();y=15;}doc.setFont(undefined,'bold');doc.text(`Total Bill: Rs. ${money(bill)}`,10,y);y+=10;
   doc.text('Payment History',10,y);y+=7;doc.text('Date',10,y);doc.text('Invoice',42,y);doc.text('Purpose',82,y);doc.text('Mode',145,y);doc.text('Paid Rs.',175,y);y+=5;doc.line(10,y,200,y);y+=6;doc.setFont(undefined,'normal');
-  payments.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).forEach(p=>{if(y>270){doc.addPage();y=15;}const a=Number(p.amount)||0;paid+=a;doc.text(String(p.date||'—').slice(0,10),10,y);doc.text(String(p.invoiceNo||'—').slice(0,18),42,y);doc.text(String(p.labor||p.partyType||'—').slice(0,28),82,y);doc.text(String(p.bank||'Cash').slice(0,15),145,y);doc.text(money(a),175,y);y+=7;});
+  allPayments.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).forEach(p=>{if(y>270){doc.addPage();y=15;}const a=Number(p.amount)||0;paid+=a;doc.text(String(p.date||'—').slice(0,10),10,y);doc.text(String(p.invoiceNo||'—').slice(0,18),42,y);doc.text(String(p.labor||p.partyType||'—').slice(0,28),82,y);doc.text(String(p.bank||'Cash').slice(0,15),145,y);doc.text(money(a),175,y);y+=7;});
   y+=6;if(y>270){doc.addPage();y=15;}doc.setFont(undefined,'bold');doc.text(`Total Paid: Rs. ${money(paid)}`,10,y);y+=7;doc.text(`Balance: Rs. ${money(Math.max(0,bill-paid))}`,10,y);
   doc.save(`Merchant_Payment_Report_${selectedInvoice}_${party.replace(/[^a-z0-9_-]/gi,'_')}.pdf`);
 }
@@ -11136,6 +11338,10 @@ else {
 
 
 
+  if (typeof window.veSyncLaborExpense === 'function') {
+    const savedLabor = (DATA.labor || []).find(x => String(x.id) === String(id));
+    if (savedLabor) window.veSyncLaborExpense(savedLabor);
+  }
   saveData(); 
   alert('✅ Labor saved: ' + id);
   updateLaborTotals(div);
@@ -11229,6 +11435,7 @@ function deleteLabor(id){
   if(!confirm('Delete this attendance?')) return;
 
   DATA.labor = DATA.labor.filter(x => x.id !== id);
+  if (typeof window.veSyncAllLaborExpenses === 'function') window.veSyncAllLaborExpenses();
 
   saveData();
   renderAll();
@@ -11670,9 +11877,11 @@ document.getElementById('qa_name').addEventListener('change', fillQuickAttendanc
 function fillQuickAttendance() {
   const name = qa_name.value;
   const date = qa_date.value;
+  const qaInvoice = document.getElementById('qa_invoice')?.value || '';
   if (!name || !date) return;
 
   const rec = DATA.labor.find(l =>
+    (!qaInvoice || String(l.invno || '') === qaInvoice) &&
     l.name.toLowerCase() === name.toLowerCase() &&
     l.days.some(d => d.date === date)
   );
@@ -11765,9 +11974,11 @@ function closeQuickAttendance() {
 function fillQuickAttendance(){
   const name = qa_name.value.trim().toLowerCase();
   const date = qa_date.value;
+  const qaInvoice = document.getElementById('qa_invoice')?.value || '';
   if(!name || !date) return;
 
   const rec = DATA.labor.find(l =>
+    (!qaInvoice || String(l.invno || '') === qaInvoice) &&
     l.name && l.name.toLowerCase() === name &&
     l.days.some(d => d.date === date)
   );
@@ -12255,7 +12466,7 @@ function refreshLaborUI(){
 
 // Auto-fill Date on page load for relevant fields
 document.addEventListener("DOMContentLoaded", ()=>{ 
-    [el("est-date"), el("inv-date"), el("ord-date")].forEach(field => {
+    [el("est-date"), el("inv-date")].forEach(field => {
         if(field){
             const today = new Date().toISOString().split("T")[0];
             field.value = today;
@@ -13347,7 +13558,10 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 </script>
 
-<!-- ========== Firebase Firestore integration (paste BEFORE </body>) ========== -->
+<!-- ========== Firebase Firestore integration (paste BEFORE 
+
+
+</body>) ========== -->
 <script type="module">
   import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getFirestore, setDoc, getDoc, doc, collection, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
@@ -13381,27 +13595,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   // Serialize cloud writes. Each queued write captures the latest DATA only
   // when it reaches the front of the queue, preventing an older write from
   // finishing after and overwriting a newer edit from this device.
-  // Google Sheets mirror: called only after Firestore confirms a successful save.
-  // no-cors is used because Apps Script ContentService redirects its response;
-  // Firestore remains the primary save and this mirror must never block/fail it.
-  const VE_ACCOUNTS_BRIDGE_URL = 'https://script.google.com/macros/s/AKfycbzUuUbFigj7oFYs105nKDfUhYs-XRxjX8NoTjqQbh2wzb8IRhLrIfWvsuHJpLVpHo8p/exec';
-  const VE_ACCOUNTS_BRIDGE_TOKEN = 'VaibhavAcount2026_Secure_9Kp7X4mQ82_Rt5';
-
-  function syncMainDataToAcountSheet(snapshot) {
-    const body = {
-      action: 'syncMainData',
-      token: VE_ACCOUNTS_BRIDGE_TOKEN,
-      invoices: Array.isArray(snapshot?.invoices) ? snapshot.invoices : [],
-      payments: Array.isArray(snapshot?.payments) ? snapshot.payments : []
-    };
-    return fetch(VE_ACCOUNTS_BRIDGE_URL, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(body)
-    });
-  }
-
   function saveToFirestore() {
     firestoreSaveCount++;
     const write = firestoreWriteQueue.then(async () => {
@@ -13418,14 +13611,6 @@ document.addEventListener('DOMContentLoaded',()=>{
       window.__veLocalUnsynced = false;
       window.__veLastCloudSaveError = null;
       console.log(`✅ Firestore save success (${bytes} bytes)`);
-
-      // Mirror only Invoice + Payment Received. Any Sheets error is logged,
-      // but cannot undo or change the successful Firestore save.
-      syncMainDataToAcountSheet(payload).then(() => {
-        console.log('📊 Invoice and Payment Received mirror request sent to Google Sheets.');
-      }).catch(sheetError => {
-        console.warn('Google Sheets mirror failed; Firestore data is safe:', sheetError);
-      });
       return true;
     });
     firestoreWriteQueue = write.catch(err => {
@@ -14042,210 +14227,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 
 
-<!-- ================= SMART CONTACT SYSTEM (VCF + AUTO-SAVE) ================= -->
-<div id="customContactModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:99999; align-items:center; justify-content:center; padding:15px;">
-  <div style="background:#2c2c2c; color:#fff; width:100%; max-width:450px; border-radius:12px; padding:16px; box-shadow:0 10px 25px rgba(0,0,0,0.6); border:1px solid #555;">
-    
-    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #444; padding-bottom:10px; margin-bottom:10px;">
-      <h3 style="margin:0; font-size:18px; font-weight:bold; color:#38bdf8;">📒 Select Contact (<span id="contactCount">0</span>)</h3>
-      <button type="button" onclick="closeContactModal()" style="background:#ef4444; padding:4px 10px; border-radius:6px; box-shadow:none;">✕</button>
-    </div>
 
-    <!-- Search Box -->
-    <input type="text" id="contactSearchInput" placeholder="🔍 नाव किंवा मोबाईल नंबर शोधा..." oninput="renderContactList()" style="width:100%; padding:10px; margin-bottom:10px; border-radius:8px; background:#3a3a3a; color:#fff; border:1px solid #0ea5e9;">
-
-    <!-- Import VCF & Add New Buttons -->
-    <div style="display:flex; gap:8px; margin-bottom:10px;">
-      <label style="flex:1; background:#10b981; color:#fff; text-align:center; padding:8px; border-radius:6px; font-size:13px; font-weight:600; cursor:pointer;">
-        📥 Import .vcf File
-        <input type="file" id="vcfFileInput" accept=".vcf" onchange="importVCFFile(event)" style="display:none;">
-      </label>
-      <button type="button" onclick="addNewContactManually()" style="flex:1; background:#0ea5e9; padding:8px; font-size:13px; box-shadow:none;">➕ Add New</button>
-    </div>
-
-    <!-- Contact List -->
-    <div id="customContactList" style="max-height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
-  </div>
-</div>
-
-<script>
-/* ---------- 1. कॉन्टॅक्ट्स स्टोरेज आणि व्यवस्थापन ---------- */
-const CONTACT_STORAGE_KEY = 've_smart_contacts_v1';
-let activeContactForm = '';
-
-function getSavedContacts() {
-  try {
-    return JSON.parse(localStorage.getItem(CONTACT_STORAGE_KEY)) || [];
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveContactToDB(name, tel) {
-  name = (name || '').trim();
-  tel = (tel || '').replace(/[\s\-\(\)]/g, '').trim();
-  if (!name && !tel) return;
-
-  let contacts = getSavedContacts();
-  // जर नंबर किंवा नाव आधीच असेल तर अपडेट करा, नाहीतर नवीन जोडा
-  const existingIndex = contacts.findIndex(c => (tel && c.tel === tel) || (name && c.name.toLowerCase() === name.toLowerCase()));
-  
-  if (existingIndex > -1) {
-    if (name) contacts[existingIndex].name = name;
-    if (tel) contacts[existingIndex].tel = tel;
-  } else {
-    contacts.unshift({ name: name || 'Unknown', tel: tel });
-  }
-
-  localStorage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(contacts));
-}
-
-/* ---------- 2. VCF (vCard) फाईल इम्पोर्ट करणे ---------- */
-function importVCFFile(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  const reader = new FileReader();
-  reader.onload = function(e) {
-    const text = e.target.result;
-    const cards = text.split(/END:VCARD/i);
-    let contacts = getSavedContacts();
-    let addedCount = 0;
-
-    // वेगाने तपासण्यासाठी Set वापरणे
-    const existingSet = new Set(contacts.map(c => c.tel + '|' + c.name.toLowerCase()));
-
-    cards.forEach(card => {
-      const fnMatch = card.match(/^FN(?:;[^:]*)?:(.*)$/im);
-      const telMatch = card.match(/^TEL(?:;[^:]*)?:(.*)$/im);
-
-      if (fnMatch || telMatch) {
-        let name = fnMatch ? fnMatch[1].trim() : '';
-        let tel = telMatch ? telMatch[1].replace(/[\s\-\(\)]/g, '').trim() : '';
-
-        if (name || tel) {
-          const key = tel + '|' + name.toLowerCase();
-          if (!existingSet.has(key)) {
-            contacts.push({ name: name || 'No Name', tel: tel });
-            existingSet.add(key);
-            addedCount++;
-          }
-        }
-      }
-    });
-
-    // नावानुसार A-Z क्रम लावणे
-    contacts.sort((a, b) => a.name.localeCompare(b.name));
-    localStorage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(contacts));
-    
-    alert(`✅ यशस्वीरित्या ${addedCount} नवीन कॉन्टॅक्ट्स सेव्ह झाले! (एकूण: ${contacts.length})`);
-    renderContactList();
-    event.target.value = ''; // फाईल इनपुट रिसेट
-  };
-  reader.readAsText(file);
-}
-
-/* ---------- 3. कॉन्टॅक्ट पिकर विंडो उघडणे व डेटा भरणे ---------- */
-function pickContact(form) {
-  activeContactForm = form;
-  document.getElementById('contactSearchInput').value = '';
-  document.getElementById('customContactModal').style.display = 'flex';
-  renderContactList();
-  setTimeout(() => document.getElementById('contactSearchInput').focus(), 100);
-}
-
-function closeContactModal() {
-  document.getElementById('customContactModal').style.display = 'none';
-}
-
-function renderContactList() {
-  const query = (document.getElementById('contactSearchInput').value || '').toLowerCase().trim();
-  const contacts = getSavedContacts();
-  document.getElementById('contactCount').innerText = contacts.length;
-
-  const listEl = document.getElementById('customContactList');
-  const filtered = contacts.filter(c => 
-    c.name.toLowerCase().includes(query) || c.tel.includes(query)
-  ).slice(0, 100); // एकावेळी जास्तीत जास्त १०० दाखवणे जेणेकरून अ‍ॅप फास्ट राहील
-
-  if (filtered.length === 0) {
-    listEl.innerHTML = `<div style="text-align:center; padding:20px; color:#aaa;">कोणताही कॉन्टॅक्ट सापडला नाही.<br>वरच्या <b>Import .vcf File</b> बटणावरून फोनचे कॉन्टॅक्ट्स अपलोड करा किंवा <b>Add New</b> दाबा.</div>`;
-    return;
-  }
-
-  listEl.innerHTML = filtered.map(c => `
-    <div onclick="selectCustomContact('${c.name.replace(/'/g, "\\'")}', '${c.tel.replace(/'/g, "\\'")}')" 
-         style="background:#3a3a3a; padding:10px; border-radius:8px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; border:1px solid #555;">
-      <div>
-        <div style="font-weight:600; font-size:15px; color:#fff;">${c.name}</div>
-        <div style="font-size:13px; color:#38bdf8;">${c.tel || 'No Number'}</div>
-      </div>
-      <span style="background:#0ea5e9; padding:4px 8px; border-radius:4px; font-size:12px;">Select</span>
-    </div>
-  `).join('');
-}
-
-function selectCustomContact(name, tel) {
-  const map = {
-    'est': ['est-client', 'est-contact'],
-    'inv': ['inv-client', 'inv-contact'],
-    'pay': ['pay-client', 'pay-contact'],
-    'msr': ['msr-client', 'msr-contact'],
-    'ord': ['merchant-name', 'merchant-contact']
-  };
-
-  const fields = map[activeContactForm];
-  if (fields) {
-    const nameEl = document.getElementById(fields[0]);
-    const telEl = document.getElementById(fields[1]);
-
-    if (nameEl) {
-      nameEl.value = name;
-      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
-      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    if (telEl) {
-      telEl.value = tel;
-      telEl.dispatchEvent(new Event('input', { bubbles: true }));
-      telEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  }
-  closeContactModal();
-}
-
-function addNewContactManually() {
-  const name = prompt('क्लायंटचे नाव टाका:');
-  if (!name) return;
-  const tel = prompt('मोबाईल नंबर टाका:') || '';
-  saveContactToDB(name, tel);
-  selectCustomContact(name, tel);
-}
-
-/* ---------- 4. फॉर्ममध्ये नवीन नाव/नंबर टाकल्यावर ऑटोमॅटिक सेव्ह करणे ---------- */
-document.addEventListener('DOMContentLoaded', () => {
-  const pairs = [
-    ['est-client', 'est-contact'],
-    ['inv-client', 'inv-contact'],
-    ['pay-client', 'pay-contact'],
-    ['msr-client', 'msr-contact'],
-    ['merchant-name', 'merchant-contact']
-  ];
-
-  pairs.forEach(([nameId, telId]) => {
-    const nameEl = document.getElementById(nameId);
-    const telEl = document.getElementById(telId);
-
-    const autoSaveHandler = () => {
-      if (nameEl && telEl && nameEl.value.trim() && telEl.value.trim()) {
-        saveContactToDB(nameEl.value, telEl.value);
-      }
-    };
-
-    if (nameEl) nameEl.addEventListener('change', autoSaveHandler);
-    if (telEl) telEl.addEventListener('change', autoSaveHandler);
-  });
-});
-</script>
 
 
 
@@ -14892,5 +14874,942 @@ document.addEventListener('DOMContentLoaded', () => {
 })();
 </script>
 
+
+
+<script id="ve-sidebar-fy-init">
+document.addEventListener('DOMContentLoaded', function(){
+  initVEFinancialYear();
+  updateHomeSummary();
+  if(window.matchMedia('(max-width: 767px)').matches) closeVESidebar();
+});
+window.addEventListener('resize', function(){
+  const mobile=window.matchMedia('(max-width: 767px)').matches;
+  if(!mobile) document.body.classList.remove('ve-sidebar-open');
+  const btn=document.getElementById('veSidebarToggle');
+  if(btn){
+    const opened=mobile?document.body.classList.contains('ve-sidebar-open'):!document.body.classList.contains('ve-sidebar-collapsed');
+    btn.textContent=opened?'<':'>';
+    btn.setAttribute('aria-expanded',String(opened));
+  }
+});
+</script>
+<!-- ================= LIVE 2 REQUESTED ENHANCEMENTS ================= -->
+<script>
+(function () {
+  'use strict';
+
+  const veMoney = n => (Number.parseFloat(n) || 0).toFixed(2);
+  const veEsc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const veDayUnits = status => ({ P: 1, PP: 2, P1Q: 1.25, P1H: 1.5, H: 0.5 }[String(status || '').toUpperCase()] || 0);
+
+  function veEnsureArrays() {
+    if (typeof DATA === 'undefined') return;
+    DATA.orders = DATA.orders || [];
+    DATA.expenses = DATA.expenses || [];
+    DATA.labor = DATA.labor || [];
+    DATA.paidPayments = DATA.paidPayments || [];
+    DATA.counters = DATA.counters || {};
+  }
+
+  // -------------------- ORDER -> EXPENSES (one record per Order ID) --------------------
+  function veSyncOrderExpense(order) {
+    veEnsureArrays();
+    if (!order || !order.id) return false;
+    const existingRows = DATA.expenses.filter(e => e.source === 'order' && e.orderId === order.id);
+    const isReceived = String(order.status || '').toLowerCase().includes('received');
+    if (!isReceived || !order.invoiceId || !(order.items || []).length) {
+      if (existingRows.length) {
+        DATA.expenses = DATA.expenses.filter(e => !(e.source === 'order' && e.orderId === order.id));
+        return true;
+      }
+      return false;
+    }
+
+    const items = (order.items || []).filter(it => String(it.part || it.name || '').trim()).map(it => {
+      const qty = Number.parseFloat(it.qty ?? it.quantity) || 0;
+      const rate = Number.parseFloat(it.rate) || 0;
+      const amount = Number.isFinite(Number.parseFloat(it.amount)) ? Number.parseFloat(it.amount) : qty * rate;
+      return {
+        date: it.date || order.date || new Date().toISOString().slice(0, 10),
+        category: it.category || 'Order Material',
+        name: String(it.part || it.name || 'Item').trim(),
+        qty: String(it.qty ?? it.quantity ?? 0),
+        unit: String(it.unit || '-'),
+        rate: String(it.rate ?? 0),
+        amount,
+        bank: 'Cash'
+      };
+    });
+    if (!items.length) return false;
+
+    const total = items.reduce((sum, it) => sum + it.amount, 0);
+    const old = existingRows[0];
+    const record = {
+      id: old?.id || '',
+      invoiceNo: order.invoiceId,
+      date: items.map(i => i.date).join(', '),
+      category: items.map(i => i.category).join(', '),
+      bank: items.map(i => i.bank).join(', '),
+      name: items.map(i => i.name).join(', '),
+      quantity: items.map(i => i.qty).join(', '),
+      unit: items.map(i => i.unit).join(', '),
+      rate: items.map(i => i.rate).join(', '),
+      amount: total.toFixed(2),
+      source: 'order',
+      orderId: order.id,
+      merchantName: order.merchantName || '',
+      client: order.client || '',
+      work: order.work || ''
+    };
+    let changed = false;
+    if (old) {
+      const oldSig = JSON.stringify([old.invoiceNo,old.date,old.category,old.name,old.quantity,old.unit,old.rate,old.amount,old.merchantName]);
+      const newSig = JSON.stringify([record.invoiceNo,record.date,record.category,record.name,record.quantity,record.unit,record.rate,record.amount,record.merchantName]);
+      if (oldSig !== newSig || existingRows.length > 1) {
+        Object.assign(old, record);
+        DATA.expenses = DATA.expenses.filter(e => !(e.source === 'order' && e.orderId === order.id && e !== old));
+        changed = true;
+      }
+    } else {
+      DATA.counters.exp = (Number(DATA.counters.exp) || 0) + 1;
+      record.id = 'EXP-' + String(DATA.counters.exp).padStart(6, '0');
+      DATA.expenses.push(record);
+      changed = true;
+    }
+    order.expenseTransferred = true;
+    return changed;
+  }
+
+  function veSyncAllOrderExpenses() {
+    veEnsureArrays();
+    let changed = false;
+    const validOrderIds = new Set((DATA.orders || []).map(o => String(o.id)));
+    const beforeCount = (DATA.expenses || []).length;
+    DATA.expenses = (DATA.expenses || []).filter(e => !(e.source === 'order' && e.orderId && !validOrderIds.has(String(e.orderId))));
+    if (DATA.expenses.length !== beforeCount) changed = true;
+    (DATA.orders || []).forEach(order => { if (veSyncOrderExpense(order)) changed = true; });
+    if (changed && typeof saveData === 'function') saveData();
+    return changed;
+  }
+
+  // -------------------- LABOR ATTENDANCE -> EXPENSES (one consolidated row per invoice) --------------------
+  function veSyncLaborExpense(labor) {
+    veEnsureArrays();
+    if (!labor || !labor.invno) return false;
+    const invoice = String(labor.invno);
+    const invoiceLabors = (DATA.labor || []).filter(l => String(l.invno || '') === invoice);
+    const laborIds = new Set(invoiceLabors.map(l => String(l.id || '')).filter(Boolean));
+    const oldRows = (DATA.expenses || []).filter(e => e.source === 'labor' &&
+      (String(e.laborInvoiceNo || '') === invoice || laborIds.has(String(e.laborId || '')) ||
+       (Array.isArray(e.laborIds) && e.laborIds.some(id => laborIds.has(String(id))))));
+
+    // A worker should contribute at most one attendance record per date in this invoice.
+    // If old data contains repeated saves, the latest matching record wins.
+    const dayMap = new Map();
+    invoiceLabors.forEach((person, personIndex) => {
+      (person.days || []).forEach((day, dayIndex) => {
+        const name = String(person.name || 'Labor').trim();
+        const date = String(day.date || '').trim();
+        if (!date) return;
+        const key = `${name.toLowerCase()}|${date}`;
+        dayMap.set(key, { person, day, personIndex, dayIndex });
+      });
+    });
+
+    const rows = [];
+    dayMap.forEach(({ person, day }) => {
+      const units = veDayUnits(day.status);
+      const rate = Number(person.rate) || 0;
+      if (units > 0 && rate > 0) {
+        rows.push({ date: day.date, category: (String(person.category || 'Labor').trim() || 'Labor'), name: person.name || 'Labor', qty: String(units), unit: 'Day', rate: String(person.rate || 0), amount: units * rate, bank: 'Cash' });
+      }
+      const transport = Number(day.transport) || 0;
+      if (transport > 0) {
+        rows.push({ date: day.date, category: (String(person.category || 'Labor').trim() || 'Labor'), name: (person.name || 'Labor') + ' Transport', qty: '1', unit: 'Trip', rate: String(transport), amount: transport, bank: 'Cash' });
+      }
+    });
+
+    if (!rows.length) {
+      if (oldRows.length) {
+        DATA.expenses = DATA.expenses.filter(e => !oldRows.includes(e));
+        return true;
+      }
+      return false;
+    }
+
+    const record = {
+      id: oldRows[0]?.id || '',
+      invoiceNo: invoice,
+      date: rows.map(x => x.date).join(', '),
+      category: rows.map(x => x.category).join(', '),
+      bank: rows.map(x => x.bank).join(', '),
+      name: rows.map(x => x.name).join(', '),
+      quantity: rows.map(x => x.qty).join(', '),
+      unit: rows.map(x => x.unit).join(', '),
+      rate: rows.map(x => x.rate).join(', '),
+      amount: rows.reduce((sum, x) => sum + x.amount, 0).toFixed(2),
+      source: 'labor',
+      laborInvoiceNo: invoice,
+      laborIds: Array.from(laborIds),
+      laborName: Array.from(new Set(rows.filter(x => x.category === 'Labor').map(x => x.name))).join(', ')
+    };
+
+    const old = oldRows[0];
+    const sig = x => JSON.stringify([x.invoiceNo,x.date,x.category,x.bank,x.name,x.quantity,x.unit,x.rate,x.amount]);
+    let changed = false;
+    if (old) {
+      if (sig(old) !== sig(record) || oldRows.length > 1 || !Array.isArray(old.laborIds)) {
+        Object.assign(old, record);
+        DATA.expenses = DATA.expenses.filter(e => !oldRows.includes(e) || e === old);
+        changed = true;
+      }
+    } else {
+      DATA.counters.exp = (Number(DATA.counters.exp) || 0) + 1;
+      record.id = 'EXP-' + String(DATA.counters.exp).padStart(6, '0');
+      DATA.expenses.push(record);
+      changed = true;
+    }
+    return changed;
+  }
+
+  function veSyncAllLaborExpenses() {
+    veEnsureArrays();
+    let changed = false;
+    const validLaborIds = new Set((DATA.labor || []).map(l => String(l.id || '')).filter(Boolean));
+    const validInvoices = new Set((DATA.labor || []).map(l => String(l.invno || '')).filter(Boolean));
+    const before = DATA.expenses.length;
+    DATA.expenses = DATA.expenses.filter(e => {
+      if (e.source !== 'labor') return true;
+      if (e.laborInvoiceNo) return validInvoices.has(String(e.laborInvoiceNo));
+      if (e.laborId) return validLaborIds.has(String(e.laborId));
+      return false;
+    });
+    if (DATA.expenses.length !== before) changed = true;
+    const invoices = Array.from(validInvoices);
+    invoices.forEach(invoice => {
+      const representative = (DATA.labor || []).find(l => String(l.invno || '') === invoice);
+      if (representative && veSyncLaborExpense(representative)) changed = true;
+    });
+    if (changed && typeof saveData === 'function') saveData();
+    return changed;
+  }
+
+  // -------------------- MERCHANT ORDER / PAYMENT LEDGER --------------------
+  function veOrderBill(order) {
+    return (order?.items || []).reduce((sum, item) => {
+      const amount = Number.parseFloat(item.amount);
+      return sum + (Number.isFinite(amount) ? amount : (Number(item.qty || item.quantity || 0) * Number(item.rate || 0)));
+    }, 0);
+  }
+  function veOrderPaid(order) {
+    return (DATA.paidPayments || []).filter(p => String(p.orderId || '') === String(order.id)).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  }
+  function veMerchantLedger(merchantName) {
+    const key = String(merchantName || '').trim().toLowerCase();
+    if (!key) return { orders: [], bill: 0, paid: 0, balance: 0 };
+    const orders = (DATA.orders || []).filter(o => String(o.merchantName || '').trim().toLowerCase() === key)
+      .sort((a,b) => String(a.id || '').localeCompare(String(b.id || '')))
+      .map(o => {
+        const bill = veOrderBill(o), paid = veOrderPaid(o);
+        return { id: o.id, bill, paid, balance: Math.max(0, bill - paid) };
+      });
+    return {
+      orders,
+      bill: orders.reduce((s,o) => s + o.bill, 0),
+      paid: orders.reduce((s,o) => s + o.paid, 0),
+      balance: orders.reduce((s,o) => s + o.balance, 0)
+    };
+  }
+
+  function veDecorateOrderCards() {
+    const box = document.getElementById('saved-orders');
+    if (!box) return;
+    Array.from(box.children).forEach(card => {
+      card.querySelectorAll('button[onclick*="transferOrderToExpenses"]').forEach(btn => btn.remove());
+      card.querySelectorAll('button').forEach(btn => { if (/^(transfer|transferred)$/i.test((btn.textContent || '').trim())) btn.remove(); });
+      const share = card.querySelector('button[onclick*="shareOrder"]');
+      const match = share?.getAttribute('onclick')?.match(/shareOrder\('([^']+)'\)/);
+      const order = match ? (DATA.orders || []).find(o => o.id === match[1]) : null;
+      if (!order?.merchantName) return;
+      card.querySelector('.ve-order-merchant-ledger')?.remove();
+      const ledger = veMerchantLedger(order.merchantName);
+      const panel = document.createElement('div');
+      panel.className = 've-order-merchant-ledger';
+      panel.style.cssText = 'margin-top:9px;padding:9px;border:1px solid #64748b;border-radius:8px;background:#172b3e;color:#f8fafc;font-size:12px;';
+      const heading = document.createElement('div');
+      heading.style.cssText = 'font-weight:800;color:#fbbf24;margin-bottom:5px;';
+      heading.textContent = `Merchant Ledger: ${order.merchantName} | Total Balance: ₹${veMoney(ledger.balance)}`;
+      panel.appendChild(heading);
+      ledger.orders.forEach(o => {
+        const line = document.createElement('div');
+        line.textContent = `${o.id}  | Bill ₹${veMoney(o.bill)} | Paid ₹${veMoney(o.paid)} | Balance ₹${veMoney(o.balance)}`;
+        panel.appendChild(line);
+      });
+      card.appendChild(panel);
+    });
+  }
+
+  // -------------------- WRAP EXISTING ORDER SAVE / DELETE / RENDER --------------------
+  const veOriginalRenderOrders = window.renderOrders;
+  if (typeof veOriginalRenderOrders === 'function') {
+    window.renderOrders = function (...args) {
+      veSyncAllOrderExpenses();
+      const result = veOriginalRenderOrders.apply(this, args);
+      veDecorateOrderCards();
+      return result;
+    };
+  }
+
+  const veOriginalSaveOrder = window.saveOrder;
+  if (typeof veOriginalSaveOrder === 'function') {
+    window.saveOrder = function (...args) {
+      veEnsureArrays();
+      const before = new Set((DATA.orders || []).map(o => o.id));
+      const editId = (typeof selectedOrderId !== 'undefined' && selectedOrderId) ? selectedOrderId : null;
+      const result = veOriginalSaveOrder.apply(this, args);
+      let saved = editId ? DATA.orders.find(o => o.id === editId) : null;
+      if (!saved) saved = (DATA.orders || []).find(o => !before.has(o.id));
+      if (saved) {
+        veSyncOrderExpense(saved);
+        if (typeof saveData === 'function') saveData();
+        if (typeof window.renderOrders === 'function') window.renderOrders();
+        const inv = document.getElementById('exp-invoice-select')?.value || saved.invoiceId;
+        if (typeof window.renderExpensesList === 'function') window.renderExpensesList(inv);
+      }
+      return result;
+    };
+  }
+
+  const veOriginalDeleteOrder = window.deleteOrder;
+  if (typeof veOriginalDeleteOrder === 'function') {
+    window.deleteOrder = function (id) {
+      const result = veOriginalDeleteOrder.apply(this, arguments);
+      DATA.expenses = (DATA.expenses || []).filter(e => !(e.source === 'order' && e.orderId === id));
+      if (typeof saveData === 'function') saveData();
+      if (typeof window.renderOrders === 'function') window.renderOrders();
+      const inv = document.getElementById('exp-invoice-select')?.value || '';
+      if (typeof window.renderExpensesList === 'function' && inv) window.renderExpensesList(inv);
+      return result;
+    };
+  }
+
+  // Remove manual Transfer UI and refresh generated Expenses whenever either module opens.
+  const veOriginalRenderExpenses = window.renderExpensesList;
+  if (typeof veOriginalRenderExpenses === 'function') {
+    window.renderExpensesList = function (...args) {
+      veSyncAllOrderExpenses();
+      veSyncAllLaborExpenses();
+      return veOriginalRenderExpenses.apply(this, args);
+    };
+  }
+
+  // -------------------- LABOR SAVE / DELETE -> EXPENSES --------------------
+  const veOriginalSaveLabor = window.saveLabor;
+  if (typeof veOriginalSaveLabor === 'function') {
+    window.saveLabor = function (btn) {
+      const editId = (typeof window.currentLaborEditId !== 'undefined' && window.currentLaborEditId) ? window.currentLaborEditId : null;
+      const before = new Set((DATA.labor || []).map(l => l.id));
+      const result = veOriginalSaveLabor.apply(this, arguments);
+      const labor = editId ? DATA.labor.find(l => l.id === editId) : (DATA.labor || []).find(l => !before.has(l.id));
+      if (labor) {
+        veSyncLaborExpense(labor);
+        if (typeof saveData === 'function') saveData();
+        const inv = document.getElementById('exp-invoice-select')?.value || labor.invno;
+        if (typeof window.renderExpensesList === 'function') window.renderExpensesList(inv);
+      }
+      return result;
+    };
+  }
+
+  const veOriginalDeleteLabor = window.deleteLabor;
+  if (typeof veOriginalDeleteLabor === 'function') {
+    window.deleteLabor = async function (id) {
+      const result = await veOriginalDeleteLabor.apply(this, arguments);
+      veSyncAllLaborExpenses();
+      if (typeof saveData === 'function') saveData();
+      return result;
+    };
+  }
+
+  // Auto-generated entries are read-only in Expenses; edit their source record instead.
+  const veOriginalLoadExpense = window.loadExpense;
+  if (typeof veOriginalLoadExpense === 'function') {
+    window.loadExpense = function (id) {
+      const record = (DATA.expenses || []).find(e => e.id === id);
+      if (record && ['order','labor'].includes(record.source)) {
+        alert(record.source === 'order' ? 'ही Order Expense आहे. बदल Orders मधून करा.' : 'ही Labor Expense आहे. बदल Labor Attendance मधून करा.');
+        return;
+      }
+      return veOriginalLoadExpense.apply(this, arguments);
+    };
+  }
+  const veOriginalDeleteExpense = window.deleteExpense;
+  if (typeof veOriginalDeleteExpense === 'function') {
+    window.deleteExpense = function (id) {
+      const record = (DATA.expenses || []).find(e => e.id === id);
+      if (record && ['order','labor'].includes(record.source)) {
+        alert('ही Auto Expense आहे. ती मूळ Order किंवा Labor Attendance मधूनच बदला / Delete करा.');
+        return;
+      }
+      return veOriginalDeleteExpense.apply(this, arguments);
+    };
+  }
+
+  // -------------------- QUICK ATTENDANCE: INVOICE-WISE LABOR PICKER --------------------
+  function veEnsureQuickInvoicePicker() {
+    const modal = document.getElementById('quickAttendanceModal');
+    const inner = modal?.firstElementChild;
+    if (!inner) return null;
+    let select = document.getElementById('qa_invoice');
+    if (!select) {
+      const label = document.createElement('label');
+      label.id = 'qa_invoice_label';
+      label.textContent = 'Invoice';
+      select = document.createElement('select');
+      select.id = 'qa_invoice';
+      select.style.cssText = 'width:100%;padding:7px;border:1px solid #bbb;border-radius:4px;background:#fff;color:#111;';
+      select.innerHTML = '<option value="">-- Select Invoice --</option>';
+      const nameLabel = Array.from(inner.querySelectorAll('label')).find(x => /Labor Name/i.test(x.textContent));
+      if (nameLabel) {
+        inner.insertBefore(select, nameLabel);
+        inner.insertBefore(label, select);
+      } else {
+        inner.insertBefore(select, inner.children[2] || null);
+        inner.insertBefore(label, select);
+      }
+      select.addEventListener('change', () => {
+        const name = document.getElementById('qa_name');
+        if (name) name.value = '';
+        window.loadQuickAttendanceNames?.();
+      });
+    }
+    const current = select.value;
+    select.innerHTML = '<option value="">-- Select Invoice --</option>';
+    (DATA.invoices || []).forEach(inv => {
+      const opt = document.createElement('option');
+      opt.value = inv.id || inv.invoiceNo || '';
+      opt.textContent = `${inv.id || inv.invoiceNo || 'Invoice'} - ${inv.client || ''}`;
+      select.appendChild(opt);
+    });
+    if (current) select.value = current;
+    return select;
+  }
+
+  window.loadQuickAttendanceNames = function () {
+    veEnsureArrays();
+    const invoice = document.getElementById('qa_invoice')?.value || '';
+    const dl = document.getElementById('qa_name_list');
+    if (!dl) return;
+    dl.innerHTML = '';
+    const seen = new Set();
+    (DATA.labor || []).filter(l => invoice && String(l.invno || '') === invoice).forEach(l => {
+      const key = String(l.name || '').trim().toLowerCase();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        const opt = document.createElement('option');
+        opt.value = l.name;
+        dl.appendChild(opt);
+      }
+    });
+  };
+
+  window.openQuickAttendance = function () {
+    const invoice = veEnsureQuickInvoicePicker();
+    if (invoice) invoice.value = '';
+    const name = document.getElementById('qa_name');
+    if (name) name.value = '';
+    window.loadQuickAttendanceNames();
+    const modal = document.getElementById('quickAttendanceModal');
+    if (modal) modal.style.display = 'flex';
+    if (typeof window.initSignaturePad === 'function') setTimeout(window.initSignaturePad, 100);
+  };
+
+  window.fillQuickAttendance = function () {
+    const invoice = document.getElementById('qa_invoice')?.value || '';
+    const name = (document.getElementById('qa_name')?.value || '').trim().toLowerCase();
+    const date = document.getElementById('qa_date')?.value || '';
+    if (!invoice || !name || !date) return;
+    const rec = (DATA.labor || []).find(l => String(l.invno || '') === invoice && String(l.name || '').trim().toLowerCase() === name && (l.days || []).some(d => d.date === date));
+    if (!rec) return;
+    const day = (rec.days || []).find(d => d.date === date);
+    if (!day) return;
+    document.getElementById('qa_status').value = day.status || '';
+    document.getElementById('qa_advance').value = day.advance || 0;
+    document.getElementById('qa_transport').value = day.transport || 0;
+    if (day.signature && document.getElementById('signature-pad')) {
+      const canvas = document.getElementById('signature-pad');
+      const ctx = canvas.getContext('2d');
+      const img = new Image();
+      img.onload = () => { ctx.clearRect(0,0,canvas.width,canvas.height); ctx.drawImage(img,0,0,canvas.width,canvas.height); };
+      img.src = day.signature;
+    } else if (typeof window.clearSignature === 'function') window.clearSignature();
+  };
+
+  document.getElementById('qa_invoice')?.addEventListener('change', () => {
+    const name = document.getElementById('qa_name'); if (name) name.value = '';
+    window.loadQuickAttendanceNames?.();
+  });
+  document.getElementById('qa_name')?.addEventListener('change', () => window.fillQuickAttendance?.());
+  document.getElementById('qa_date')?.addEventListener('change', () => window.fillQuickAttendance?.());
+  window.closeQuickAttendance = function () {
+    const modal = document.getElementById('quickAttendanceModal'); if (modal) modal.style.display = 'none';
+    ['qa_invoice','qa_name','qa_date','qa_status'].forEach(id => { const node = document.getElementById(id); if (node) node.value = ''; });
+    ['qa_advance','qa_transport'].forEach(id => { const node = document.getElementById(id); if (node) node.value = 0; });
+  };
+
+  window.saveQuickAttendance = function () {
+    const invoice = document.getElementById('qa_invoice')?.value || '';
+    const name = (document.getElementById('qa_name')?.value || '').trim().toLowerCase();
+    const date = document.getElementById('qa_date')?.value || '';
+    if (!invoice || !name || !date) return alert('कृपया Invoice, Labor Name आणि Date निवडा.');
+    const rec = (DATA.labor || []).find(l => String(l.invno || '') === invoice && String(l.name || '').trim().toLowerCase() === name && (l.days || []).some(d => d.date === date));
+    if (!rec) return alert('या Invoice मध्ये या Labor ची निवडलेल्या तारखेची Entry सापडली नाही.');
+    const day = rec.days.find(d => d.date === date);
+    day.status = document.getElementById('qa_status').value || '';
+    day.advance = Number(document.getElementById('qa_advance').value) || 0;
+    day.transport = Number(document.getElementById('qa_transport').value) || 0;
+    const canvas = document.getElementById('signature-pad');
+    if (canvas) { try { day.signature = canvas.toDataURL('image/png'); } catch (_) {} }
+    rec.totalDays = (rec.days || []).reduce((sum,d) => sum + veDayUnits(d.status), 0);
+    rec.totalAdvance = (rec.days || []).reduce((sum,d) => sum + (Number(d.advance) || 0), 0);
+    rec.totalTransport = (rec.days || []).reduce((sum,d) => sum + (Number(d.transport) || 0), 0);
+    rec.totalPay = rec.totalDays * (Number(rec.rate) || 0);
+    rec.balance = Math.max(0, rec.totalPay - rec.totalAdvance);
+    veSyncLaborExpense(rec);
+    if (typeof saveData === 'function') saveData();
+    if (document.getElementById('dr-activity-date')?.value && typeof renderDailyActivity === 'function') renderDailyActivity(document.getElementById('dr-activity-date').value);
+    if (typeof renderAll === 'function') renderAll();
+    const modal = document.getElementById('quickAttendanceModal');
+    if (modal) modal.style.display = 'none';
+    alert('✅ Attendance Updated');
+  };
+
+  // -------------------- ITEM SUGGESTIONS + AUTO-ADD NEW ITEMS --------------------
+  function veRefreshItemSuggestions(query) {
+    const list = document.getElementById('materials');
+    if (!list) return;
+    const q = String(query || '').trim().toLowerCase();
+    list.innerHTML = '';
+    const seen = new Set();
+    const all = [...(DATA.materials || []), ...(DATA.veManualMaterials || [])];
+    all.forEach(item => {
+      const name = String(item.part || item.name || '').trim();
+      const key = name.toLowerCase();
+      if (name && (!q || key.includes(q)) && !seen.has(key)) {
+        seen.add(key);
+        const opt = document.createElement('option');
+        opt.value = name;
+        list.appendChild(opt);
+      }
+    });
+  }
+  function veIsItemInput(input) {
+    if (!input || input.tagName !== 'INPUT' || input.type === 'hidden') return false;
+    const descriptor = `${input.id || ''} ${input.className || ''} ${input.placeholder || ''}`.toLowerCase();
+    return /(ord-part|exp-name|item|particular|material|ve-mat-name)/i.test(descriptor);
+  }
+  document.addEventListener('focusin', event => {
+    if (veIsItemInput(event.target)) {
+      event.target.setAttribute('list', 'materials');
+      veRefreshItemSuggestions(event.target.value);
+    }
+  });
+  document.addEventListener('input', event => {
+    if (veIsItemInput(event.target)) {
+      event.target.setAttribute('list', 'materials');
+      veRefreshItemSuggestions(event.target.value);
+    }
+  });
+  document.addEventListener('change', event => {
+    const input = event.target;
+    if (!veIsItemInput(input)) return;
+    const name = String(input.value || '').replace(/\s+/g, ' ').trim();
+    if (!name) return;
+    DATA.materials = DATA.materials || [];
+    const exists = DATA.materials.some(x => String(x.part || x.name || '').trim().toLowerCase() === name.toLowerCase()) || (DATA.veManualMaterials || []).some(x => String(x.part || x.name || '').trim().toLowerCase() === name.toLowerCase());
+    if (!exists) {
+      DATA.materials.push({ part: name, unit: '' });
+      if (typeof saveData === 'function') saveData();
+    }
+    veRefreshItemSuggestions(name);
+  });
+
+  // -------------------- CONTACT DIRECTORY + AUTOCOMPLETE --------------------
+  window.openContactsDirectory = function () {
+    if (typeof window.pickContact === 'function') {
+      window.pickContact('');
+    } else {
+      const modal = document.getElementById('customContactModal');
+      if (modal) modal.style.display = 'flex';
+      window.renderContactList?.();
+    }
+  };
+
+  function veContactList(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const contacts = typeof window.getSavedContacts === 'function' ? window.getSavedContacts() : [];
+    return (contacts || []).filter(c => {
+      const name = String(c.name || '').toLowerCase();
+      const tel = String(c.tel || '').toLowerCase();
+      return !q || name.includes(q) || tel.includes(q);
+    }).slice(0, 80);
+  }
+  function veEnsureContactDatalist() {
+    let dl = document.getElementById('ve-contact-name-suggestions');
+    if (!dl) {
+      dl = document.createElement('datalist');
+      dl.id = 've-contact-name-suggestions';
+      document.body.appendChild(dl);
+    }
+    return dl;
+  }
+  const veContactPhonePairs = {
+    'est-client':'est-contact', 'inv-client':'inv-contact', 'pay-client':'pay-contact',
+    'msr-client':'msr-contact', 'merchant-name':'merchant-contact'
+  };
+  function veIsNameInput(input) {
+    if (!input || input.tagName !== 'INPUT' || input.type === 'hidden' || input.type === 'file' || input.type === 'date' || input.type === 'number' || input.type === 'tel') return false;
+    const id = String(input.id || '').toLowerCase();
+    if (['qa_name','labor-search','contactsearchinput'].includes(id)) return false;
+    return /(client|customer|merchant|contractor|labor|party|name)/i.test(id + ' ' + String(input.className || '') + ' ' + (input.placeholder || ''));
+  }
+  document.addEventListener('focusin', event => {
+    const input = event.target;
+    if (!veIsNameInput(input)) return;
+    input.setAttribute('list', 've-contact-name-suggestions');
+    veEnsureContactDatalist();
+  });
+  document.addEventListener('input', event => {
+    const input = event.target;
+    if (!veIsNameInput(input)) return;
+    const dl = veEnsureContactDatalist();
+    dl.innerHTML = '';
+    veContactList(input.value).forEach(contact => {
+      const opt = document.createElement('option');
+      opt.value = contact.name || '';
+      dl.appendChild(opt);
+    });
+    if (/lab-name|pp-labor/i.test(input.id || '')) {
+      const q = String(input.value || '').toLowerCase();
+      const seen = new Set(Array.from(dl.options).map(o => o.value.toLowerCase()));
+      (DATA.labor || []).forEach(l => {
+        const name = String(l.name || '').trim();
+        if (name && name.toLowerCase().includes(q) && !seen.has(name.toLowerCase())) {
+          const opt = document.createElement('option'); opt.value = name; dl.appendChild(opt); seen.add(name.toLowerCase());
+        }
+      });
+    }
+  });
+  document.addEventListener('change', event => {
+    const input = event.target;
+    if (!veIsNameInput(input)) return;
+    const value = String(input.value || '').trim();
+    if (!value) return;
+    const contact = (typeof window.getSavedContacts === 'function' ? window.getSavedContacts() : []).find(c => String(c.name || '').trim().toLowerCase() === value.toLowerCase());
+    if (contact) {
+      const phoneId = veContactPhonePairs[input.id];
+      const phone = phoneId ? document.getElementById(phoneId) : null;
+      if (phone && contact.tel) {
+        phone.value = contact.tel;
+        phone.dispatchEvent(new Event('input', { bubbles: true }));
+        phone.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  });
+
+  // Keep the existing picker selection logic, but allow opening it as a directory.
+  const veOriginalSelectContact = window.selectCustomContact;
+  if (typeof veOriginalSelectContact === 'function') {
+    window.selectCustomContact = function (name, tel) {
+      const currentContactForm = (typeof activeContactForm !== 'undefined' ? activeContactForm : '');
+      if (!currentContactForm) {
+        if (typeof window.saveContactToDB === 'function') window.saveContactToDB(name, tel);
+        window.closeContactModal?.();
+        return;
+      }
+      return veOriginalSelectContact.apply(this, arguments);
+    };
+  }
+
+  // -------------------- INITIAL / LATE DATA SYNC --------------------
+  function veRunInitialSync() {
+    if (typeof DATA === 'undefined') return;
+    const changedOrders = veSyncAllOrderExpenses();
+    const changedLabor = veSyncAllLaborExpenses();
+    if (changedOrders || changedLabor) {
+      if (typeof saveData === 'function') saveData();
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', veRunInitialSync);
+  else setTimeout(veRunInitialSync, 0);
+
+  // Make these helpers available for the existing app's other event handlers.
+  window.veSyncOrderExpense = veSyncOrderExpense;
+  window.veSyncLaborExpense = veSyncLaborExpense;
+  window.veSyncAllLaborExpenses = veSyncAllLaborExpenses;
+  window.veMerchantLedger = veMerchantLedger;
+})();
+</script>
+
+<script>
+(function(){
+  const oldShareOrder = window.shareOrder;
+  if (typeof oldShareOrder !== 'function') return;
+  window.shareOrder = function(orderId){
+    const order = (DATA.orders || []).find(o => o.id === orderId);
+    if (!order) return alert('Record not found for sharing');
+    const company = DATA.company || {};
+    const companyName = company.name || 'Vaibhav Enterprises';
+    const lines = ['📦 Order Details', '', '*' + companyName + '*', '', 'Order ID: ' + order.id,
+      'Order Date: ' + (order.date ? new Date(order.date).toLocaleDateString() : ''),
+      'Order Status: *' + (order.status || '') + '*'];
+    const hideDetails = String(order.status || '').toLowerCase() === 'order';
+    if (!hideDetails) lines.push('Payment Status: *' + (order.paymentStatus || 'Unpaid') + '*');
+    lines.push('Merchant: ' + (order.merchantName || 'N/A') + ' (' + (order.merchantContact || 'N/A') + ')', '', 'Items:');
+    (order.items || []).forEach(it => {
+      lines.push(hideDetails ? `• ${it.part} | Qty: ${it.qty} ${it.unit}` : `• ${it.part} | Qty: ${it.qty} ${it.unit} | Rate: ₹${it.rate} | Amt: ₹${it.amount}`);
+    });
+    if (!hideDetails) lines.push('', '*Order Total: ₹' + veShareMoney((order.items || []).reduce((sum,it)=>sum+(Number(it.amount)||0),0)) + '*');
+    const merchantKey = String(order.merchantName || '').trim().toLowerCase();
+    if (merchantKey) {
+      const merchantOrders = (DATA.orders || []).filter(o => String(o.merchantName || '').trim().toLowerCase() === merchantKey)
+        .sort((a,b)=>String(a.id||'').localeCompare(String(b.id||'')));
+      const ledger = merchantOrders.map(o => {
+        const bill = (o.items || []).reduce((sum,it)=>sum+(Number(it.amount)||((Number(it.qty||it.quantity)||0)*(Number(it.rate)||0))),0);
+        const paid = (DATA.paidPayments || []).filter(p=>String(p.orderId||'')===String(o.id)).reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+        return { id:o.id, bill, paid, balance:Math.max(0,bill-paid) };
+      });
+      const totalBalance = ledger.reduce((sum,x)=>sum+x.balance,0);
+      if (ledger.length > 1 || totalBalance > 0) {
+        lines.push('', 'Merchant Order Payment Details:');
+        ledger.forEach(x => lines.push(`• ${x.id} | Bill ₹${veShareMoney(x.bill)} | Paid ₹${veShareMoney(x.paid)} | Balance ₹${veShareMoney(x.balance)}`));
+        lines.push('*Total Merchant Balance: ₹' + veShareMoney(totalBalance) + '*');
+      }
+    }
+    lines.push('', '_Thank you ! / Regards, ' + companyName + '_');
+    window.open('https://wa.me/?text=' + encodeURIComponent(lines.join('\n')), '_blank');
+  };
+  function veShareMoney(n){ return (Number(n)||0).toFixed(2); }
+})();
+</script>
+
+
+
+
+
+<script>
+/* ===== Live 2 correction: consolidate manual expenses by invoice ===== */
+(function () {
+  function splitField(value) {
+    if (Array.isArray(value)) return value.map(x => String(x ?? '').trim());
+    const text = String(value ?? '').trim();
+    return text ? text.split(',').map(x => x.trim()) : [];
+  }
+  function isManual(row) {
+    return !!(row && row.invoiceNo && row.source !== 'labor' && row.source !== 'order');
+  }
+  function mergeManualExpenseRows(invoiceNo) {
+    if (typeof DATA === 'undefined' || !Array.isArray(DATA.expenses)) return false;
+    const rows = DATA.expenses.filter(e => isManual(e) && String(e.invoiceNo) === String(invoiceNo));
+    if (rows.length < 2) return false;
+    const keep = rows[0];
+    const fields = {date:[], category:[], name:[], bank:[], quantity:[], unit:[], rate:[]};
+    let amount = 0;
+    rows.forEach(row => {
+      const values = {
+        date: splitField(row.date), category: splitField(row.category), name: splitField(row.name),
+        bank: splitField(row.bank), quantity: splitField(row.quantity), unit: splitField(row.unit), rate: splitField(row.rate)
+      };
+      const count = Math.max(...Object.values(values).map(a => a.length), 0);
+      for (let i=0; i<count; i++) {
+        Object.keys(fields).forEach(key => fields[key].push(values[key][i] || values[key][0] || (key==='bank'?'Cash':'')));
+      }
+      amount += Number(row.amount) || 0;
+    });
+    Object.keys(fields).forEach(key => keep[key] = fields[key].join(', '));
+    keep.amount = amount.toFixed(2);
+    DATA.expenses = DATA.expenses.filter(row => !rows.includes(row) || row === keep);
+    return true;
+  }
+  function mergeAll() {
+    if (typeof DATA === 'undefined' || !Array.isArray(DATA.expenses)) return false;
+    const invoiceNos = [...new Set(DATA.expenses.filter(isManual).map(e => String(e.invoiceNo)))];
+    let changed = false;
+    invoiceNos.forEach(no => { if (mergeManualExpenseRows(no)) changed = true; });
+    return changed;
+  }
+  const originalRenderExpenses = window.renderExpensesList;
+  if (typeof originalRenderExpenses === 'function') {
+    window.renderExpensesList = function (invoiceNo) {
+      if (invoiceNo) mergeManualExpenseRows(invoiceNo);
+      return originalRenderExpenses.apply(this, arguments);
+    };
+  }
+  const originalSave = window.saveExpenses;
+  if (typeof originalSave === 'function') {
+    window.saveExpenses = function () {
+      const invoiceNo = document.getElementById('exp-invoice-select')?.value || '';
+      if (invoiceNo) mergeManualExpenseRows(invoiceNo);
+
+      // Rows loaded from Labor Attendance / Order are display-only here.
+      // Temporarily remove them from the manual save form so they cannot be
+      // copied into Manual Expenses when the user saves the All view.
+      const host = document.getElementById('exp-rows');
+      const autoRows = [];
+      const normVal = v => String(v ?? '').replace(/\u00a0/g, ' ').trim().toLowerCase();
+      const autoItems = [];
+      (DATA.expenses || []).filter(e => String(e.invoiceNo || '') === String(invoiceNo) && ['labor','order'].includes(e.source)).forEach(rec => {
+        const split = v => Array.isArray(v) ? v.map(String) : String(v ?? '').split(',').map(x => x.trim());
+        const f = {date:split(rec.date),name:split(rec.name),category:split(rec.category),quantity:split(rec.quantity),unit:split(rec.unit),rate:split(rec.rate)};
+        const n = Math.max(...Object.values(f).map(a=>a.length),0);
+        for(let i=0;i<n;i++) autoItems.push([f.date[i]||'',f.name[i]||'',f.category[i]||'',f.quantity[i]||'',f.unit[i]||'',f.rate[i]||''].map(normVal).join('|'));
+      });
+      if (host) {
+        const used = new Set();
+        Array.from(host.querySelectorAll('.expense-row')).forEach(row => {
+          const vals = [row.querySelector('.exp-date')?.value,row.querySelector('.exp-name')?.value,row.querySelector('.exp-cat')?.value,row.querySelector('.exp-qty')?.value,row.querySelector('.exp-unit')?.value,row.querySelector('.exp-rate')?.value];
+          const sig = vals.map(normVal).join('|');
+          const idx = autoItems.findIndex((x,i)=>x===sig && !used.has(i));
+          if (idx >= 0) { used.add(idx); autoRows.push({row,parent:row.parentNode,next:row.nextSibling}); row.remove(); }
+        });
+      }
+      let result;
+      try { result = originalSave.apply(this, arguments); }
+      catch (err) {
+        autoRows.forEach(x => { if (x.parent && !x.row.isConnected) x.parent.insertBefore(x.row, x.next && x.next.parentNode===x.parent ? x.next : null); });
+        throw err;
+      }
+      if (invoiceNo) mergeManualExpenseRows(invoiceNo);
+      if (typeof saveData === 'function') saveData();
+      if (invoiceNo && typeof renderExpensesList === 'function') renderExpensesList(invoiceNo);
+      return result;
+    };
+  }
+  function onReady() {
+    if (mergeAll() && typeof saveData === 'function') saveData();
+    const invoiceNo = document.getElementById('exp-invoice-select')?.value || '';
+    if (invoiceNo && typeof renderExpensesList === 'function') renderExpensesList(invoiceNo);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onReady);
+  else setTimeout(onReady, 0);
+  window.veMergeManualExpenseRows = mergeManualExpenseRows;
+
+  // One visible Expenses row per invoice: combine Manual + Labor Attendance + Order records.
+  const norm = v => String(v ?? '').replace(/\u00a0/g, ' ').trim();
+  function expenseItemsForInvoice(invoiceNo) {
+    const rows = (DATA.expenses || []).filter(e => String(e.invoiceNo || '').trim() === String(invoiceNo || '').trim());
+    const items = [];
+    rows.forEach(rec => {
+      const fields = {
+        date: splitField(rec.date), category: splitField(rec.category), name: splitField(rec.name),
+        bank: splitField(rec.bank), quantity: splitField(rec.quantity), unit: splitField(rec.unit), rate: splitField(rec.rate)
+      };
+      const count = Math.max(0, ...Object.values(fields).map(a => a.length));
+      for (let i = 0; i < count; i++) {
+        items.push({
+          date: norm(fields.date[i] || fields.date[0] || ''),
+          category: norm(fields.category[i] || fields.category[0] || ''),
+          name: norm(fields.name[i] || fields.name[0] || ''),
+          bank: norm(fields.bank[i] || fields.bank[0] || 'Cash') || 'Cash',
+          quantity: norm(fields.quantity[i] || fields.quantity[0] || ''),
+          unit: norm(fields.unit[i] || fields.unit[0] || ''),
+          rate: norm(fields.rate[i] || fields.rate[0] || ''),
+          source: rec.source || 'manual',
+          recordId: rec.id || ''
+        });
+      }
+    });
+    return { rows, items };
+  }
+  window.veGetExpenseItemsForInvoice = expenseItemsForInvoice;
+
+  // Replace table rendering with an invoice-level consolidated display row.
+  window.renderExpensesList = function (invoiceNo = '') {
+    const tbody = document.getElementById('expenses-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    if (!invoiceNo) {
+      document.getElementById('expenses-table-wrap')?.classList.add('hidden');
+      return;
+    }
+    document.getElementById('expenses-table-wrap')?.classList.remove('hidden');
+    const { rows, items } = expenseItemsForInvoice(invoiceNo);
+    if (rows.length) {
+      const tr = document.createElement('tr');
+      tr.className = 'text-sm';
+      const fields = [
+        items.map(x => x.date).join(', '), invoiceNo,
+        items.map(x => x.category).join(', '), items.map(x => x.name).join(', '),
+        items.map(x => x.bank).join(', '), items.map(x => x.quantity).join(', '),
+        items.map(x => x.unit).join(', '), '₹' + items.map(x => x.rate).join(', ')
+      ];
+      fields.forEach((value, index) => {
+        const td = document.createElement('td');
+        td.textContent = value;
+        if (index === 1) td.className = 'font-bold text-yellow-300';
+        tr.appendChild(td);
+      });
+      const amount = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const amountCell = document.createElement('td');
+      amountCell.className = 'font-semibold text-red-400';
+      amountCell.textContent = '₹' + (typeof money === 'function' ? money(amount) : amount.toFixed(2));
+      tr.appendChild(amountCell);
+      const action = document.createElement('td');
+      action.className = 'flex gap-1';
+      const primary = rows.find(r => !['labor','order'].includes(r.source)) || rows[0];
+      action.innerHTML = `<button class="smallbtn bg-blue-500" onclick="loadExpense('${String(primary.id || '').replace(/'/g, '')}')">🔄</button><button class="smallbtn bg-green-500" onclick="exportExpensePDF('${String(primary.id || '').replace(/'/g, '')}')">🖨️</button><button class="smallbtn bg-red-500" onclick="veDeleteInvoiceExpenses('${String(invoiceNo).replace(/'/g, '')}')">✕</button>`;
+      tr.appendChild(action);
+      tbody.appendChild(tr);
+    }
+    const invoiceTotal = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+    const totalNode = document.getElementById('exp-total');
+    if (totalNode) totalNode.textContent = invoiceTotal.toFixed(2);
+    if (typeof renderInvoiceProfits === 'function') renderInvoiceProfits();
+    if (typeof updateHomeSummary === 'function') updateHomeSummary();
+  };
+
+  window.veDeleteInvoiceExpenses = function (invoiceNo) {
+    if (!confirm('या Invoice च्या सर्व Expenses नोंदी Delete करायच्या आहेत का?')) return;
+    DATA.expenses = (DATA.expenses || []).filter(e => String(e.invoiceNo || '') !== String(invoiceNo));
+    if (typeof saveData === 'function') saveData();
+    window.renderExpensesList(invoiceNo);
+  };
+
+  // Category and Date filters must search every source row, not only the first record.
+  window.loadExpenseByFilters = function () {
+    const invoiceNo = document.getElementById('exp-invoice-select')?.value || '';
+    const selDate = norm(document.getElementById('exp-filter-date')?.value || '');
+    const selCat = norm(document.getElementById('exp-filter-category')?.value || '');
+    if (!invoiceNo) return;
+    const { rows, items } = expenseItemsForInvoice(invoiceNo);
+    const matching = items.filter(item => (!selDate || norm(item.date) === selDate) && (!selCat || norm(item.category).toLowerCase() === selCat.toLowerCase()));
+    const host = document.getElementById('exp-rows');
+    if (host) host.innerHTML = '';
+    const primary = rows.find(r => !['labor','order'].includes(r.source)) || rows[0];
+    if (primary) expenseIdToEdit = primary.id;
+    matching.forEach(item => {
+      if (typeof addExpenseRow === 'function') addExpenseRow({
+        date: item.date, name: item.name, category: item.category, bank: item.bank,
+        quantity: item.quantity, unit: item.unit, rate: item.rate
+      });
+    });
+    if (typeof calculateExpenseAmountDirectly === 'function') calculateExpenseAmountDirectly();
+    else {
+      const total = matching.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.rate) || 0)), 0);
+      const totalNode = document.getElementById('exp-total');
+      if (totalNode) totalNode.textContent = total.toFixed(2);
+    }
+  };
+
+  // Normalize old data and repaint after the application has loaded its stored records.
+  function refreshConsolidatedExpenses() {
+    mergeAll();
+    const invoiceNo = document.getElementById('exp-invoice-select')?.value || '';
+    if (invoiceNo) window.renderExpensesList(invoiceNo);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(refreshConsolidatedExpenses, 300));
+  else setTimeout(refreshConsolidatedExpenses, 300);
+})();
+</script>
 </body>
 </html>
