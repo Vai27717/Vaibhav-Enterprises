@@ -12923,34 +12923,46 @@ function importFromExcel(e){
 let categoryChart;
 
 function updateHomeDashboard(invoiceId) {
-  // 🔍 Find Expense record by Invoice No
-  const rec = (DATA.expenses || []).find(x => x.invoiceNo === invoiceId);
-  if (!rec) {
+  // Home dashboard must use the same consolidated item source as the Expenses tab.
+  // A single invoice may have Manual, Labor Attendance and Order expense records.
+  const expenseData = (typeof window.veGetExpenseItemsForInvoice === "function")
+    ? window.veGetExpenseItemsForInvoice(invoiceId)
+    : null;
+  const rec = (DATA.expenses || []).find(x => String(x.invoiceNo || "") === String(invoiceId || ""));
+  if ((!expenseData || !expenseData.items || !expenseData.items.length) && !rec) {
     el("invoice-summary").innerHTML = `<p class="text-center text-gray-400">No expense data found for Invoice ${invoiceId}.</p>`;
     return;
   }
 
-  // --- Convert merged fields back into item array ---
-  const names = (rec.name || "").split(",").map(s => s.trim());
-  const cats = (rec.category || "").split(",").map(s => s.trim());
-  const qtys = (rec.quantity || "").split(",").map(s => s.trim());
-  const units = (rec.unit || "").split(",").map(s => s.trim());
-  const rates = (rec.rate || "").split(",").map(s => s.trim());
-  const dates = (rec.date || "").split(",").map(s => s.trim());
-
-  const items = names.map((name, i) => {
-    const qty = parseFloat(qtys[i]) || 0;
-    const rate = parseFloat(rates[i]) || 0;
-    return {
-      date: dates[i] || "-",
-      name,
-      category: cats[i] || "Other",
-      qty,
-      unit: units[i] || "",
-      rate,
-      amount: qty * rate
-    };
-  });
+  let items;
+  if (expenseData && Array.isArray(expenseData.items) && expenseData.items.length) {
+    items = expenseData.items.map(item => {
+      const qty = parseFloat(String(item.quantity ?? "").replace(/,/g, "")) || 0;
+      const rate = parseFloat(String(item.rate ?? "").replace(/,/g, "")) || 0;
+      return {
+        date: item.date || "-",
+        name: item.name || "",
+        category: String(item.category || "Other").trim() || "Other",
+        qty,
+        unit: item.unit || "",
+        rate,
+        amount: qty * rate
+      };
+    });
+  } else {
+    // Backward-compatible fallback for older records.
+    const names = (rec.name || "").split(",").map(s => s.trim());
+    const cats = (rec.category || "").split(",").map(s => s.trim());
+    const qtys = (rec.quantity || "").split(",").map(s => s.trim());
+    const units = (rec.unit || "").split(",").map(s => s.trim());
+    const rates = (rec.rate || "").split(",").map(s => s.trim());
+    const dates = (rec.date || "").split(",").map(s => s.trim());
+    items = names.map((name, i) => {
+      const qty = parseFloat(qtys[i]) || 0;
+      const rate = parseFloat(rates[i]) || 0;
+      return { date: dates[i] || "-", name, category: cats[i] || "Other", qty, unit: units[i] || "", rate, amount: qty * rate };
+    });
+  }
 
   // --- Summary calculations ---
    // --- Summary calculations ---
