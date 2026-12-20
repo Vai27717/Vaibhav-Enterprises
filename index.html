@@ -1915,14 +1915,6 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
     <label class="muted">Work</label>
     <input id="ord-work" type="text" class="w-full p-2 border rounded">
   </div>
-
-  <div class="mb-2">
-    <label class="muted">Date</label>
-    <input id="ord-date" type="date" class="w-full p-2 border rounded">
-  
-
-  
-
 <label class="block mt-2">Order Status</label>
 <select id="order-status" class="p-2 border rounded w-full">
   <option value="">-- Select Status --</option>
@@ -1945,11 +1937,6 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
 </select>
   <button onclick="pickContact('ord')">📞</button>
 </div>
-
-
-</div>
-  
-
 
   <div id="order-items" class="space-y-2"></div>
 
@@ -8937,14 +8924,7 @@ let selectedOrderId = null;
 function addOrderRow(data = {}) {
   const parent = el('order-items');
   const row = document.createElement('div');
-  
-  // 💡 दुरुस्ती:
-  // Mobile (Default): 2 Columns (Qty/Rate एका ओळीत) किंवा 3 columns
-  // Desktop (lg:): 7 Columns
-  row.className = 'order-row grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 border-b py-2'; 
-                                                                                        // ↑ lg:grid-cols-7 Desktop साठी 
-                                                                                        // ↑ sm:grid-cols-3 (टॅब्लेटसाठी ३)
-                                                                                        // ↑ grid-cols-2 (Mobile साठी २)
+  row.className = 'order-row grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-8 gap-2 border-b py-2';
 
   const part = data.part || '';
   const category = data.category || '';
@@ -8952,51 +8932,70 @@ function addOrderRow(data = {}) {
   const unit = data.unit || '';
   const rate = data.rate || 0;
   const amount = (qty * rate).toFixed(2);
+  const itemDate = data.itemDate || data.date || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
   row.innerHTML = `
-    <input list="materials" class="ord-part w-full p-2 border rounded col-span-2 lg:col-span-2" placeholder="Particular" value="${part}">
-    
+    <input type="date" class="ord-item-date p-2 border rounded col-span-2 sm:col-span-1" aria-label="Item Date" value="${itemDate}">
+    <input list="materials" class="ord-part w-full p-2 border rounded col-span-2 lg:col-span-2" placeholder="Particular" value="${String(part).replace(/"/g, '&quot;')}">
     <select class="ord-category p-2 border rounded col-span-2 sm:col-span-1 lg:col-span-1">
       <option value="">Select Cat</option>
-      ${(DATA.categories || []).map(c => 
-        `<option value="${c}" ${c === category ? 'selected' : ''}>${c}</option>`
-      ).join('')}
+      ${(DATA.categories || []).map(c => `<option value="${String(c).replace(/"/g, '&quot;')}" ${c === category ? 'selected' : ''}>${c}</option>`).join('')}
     </select>
-    
     <input type="number" class="ord-qty p-2 border rounded col-span-1 lg:col-span-1" placeholder="Qty" value="${qty}">
     <input class="ord-unit p-2 border rounded col-span-1 lg:col-span-1" placeholder="Unit" value="${unit}">
-    
     <input type="number" class="ord-rate p-2 border rounded col-span-2 sm:col-span-1 lg:col-span-1" placeholder="Rate" value="${rate}">
-    
-    <div class="flex items-center justify-between col-span-2 sm:col-span-3 lg:col-span-1"> 
-        <span class="ord-amt font-semibold text-right pr-2">${amount}</span>
-        <button class="smallbtn bg-red-500 text-white" onclick="this.closest('.order-row').remove()">✕</button>
-    </div>
-  `;
-  // ... (बाकीचा calcAmount logic जसाच्या तसा ठेवा)
+    <div class="flex items-center justify-between col-span-2 sm:col-span-3 lg:col-span-1">
+      <span class="ord-amt font-semibold text-right pr-2">${amount}</span>
+      <button type="button" class="smallbtn bg-red-500 text-white" onclick="this.closest('.order-row').remove()">✕</button>
+    </div>`;
 
   const qtyInput = row.querySelector('.ord-qty');
   const rateInput = row.querySelector('.ord-rate');
   const amtSpan = row.querySelector('.ord-amt');
-
   function calcAmount() {
     const q = parseFloat(qtyInput.value) || 0;
     const r = parseFloat(rateInput.value) || 0;
     amtSpan.textContent = (q * r).toFixed(2);
   }
-
   qtyInput.addEventListener('input', calcAmount);
   rateInput.addEventListener('input', calcAmount);
-
   parent.appendChild(row);
 }
 
+// प्रत्येक Order साठी स्वतंत्र linked Expense record तयार/अपडेट करा.
+// Manual Expenses किंवा इतर Orders च्या नोंदींना हात लावला जात नाही.
+function syncOrderExpenseRecord(order) {
+  if (!order || !order.id) return;
+  DATA.expenses = DATA.expenses || [];
+  const existingIndex = DATA.expenses.findIndex(e => e.source === 'order' && e.orderId === order.id);
+  const shouldHaveExpense = !!order.invoiceId && !['cancelled', 'returned', 'deleted'].includes(String(order.status || '').toLowerCase());
+  if (!shouldHaveExpense) {
+    if (existingIndex >= 0) DATA.expenses.splice(existingIndex, 1);
+    order.expenseTransferred = false;
+    return;
+  }
 
-// ✅ SAVE function (Category per item save होईल)
+  const items = (order.items || []).filter(it => it.part);
+  const exp = {
+    id: existingIndex >= 0 ? DATA.expenses[existingIndex].id : 'EXP-' + String(++DATA.counters.exp).padStart(6, '0'),
+    invoiceNo: order.invoiceId,
+    date: items.map(it => it.itemDate || it.date || order.date || '').join(', '),
+    category: items.map(it => it.category || 'Order Material').join(', '),
+    bank: items.map(() => 'Cash').join(', '),
+    name: items.map(it => it.part).join(', '),
+    quantity: items.map(it => it.qty).join(', '),
+    unit: items.map(it => it.unit).join(', '),
+    rate: items.map(it => it.rate).join(', '),
+    amount: items.reduce((sum, it) => sum + ((parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0)), 0).toFixed(2),
+    source: 'order',
+    orderId: order.id
+  };
+  if (existingIndex >= 0) DATA.expenses[existingIndex] = exp;
+  else DATA.expenses.push(exp);
+  order.expenseTransferred = true;
+}
+
 function saveOrder() {
-  const filterDate = el('exp-filter-date')?.value || '';
-  const invoiceNo = el("exp-invoice-select").value;
-  const date = el('ord-date').value;
   const client = el('ord-client').value.trim();
   const work = el('ord-work').value.trim();
   const status = el('order-status').value.trim();
@@ -9005,66 +9004,47 @@ function saveOrder() {
   const merchantContact = el('merchant-contact').value.trim();
   const paymentStatus = el('payment-status').value.trim();
 
-  if (!invoiceId) return alert("कृपया Invoice No निवडा.");
-  if (!client) return alert("कृपया Client Name लिहा.");
+  if (!invoiceId) return alert('कृपया Invoice No निवडा.');
+  if (!client) return alert('कृपया Client Name लिहा.');
 
   const items = [];
+  let missingDate = false;
   document.querySelectorAll('#order-items > .order-row').forEach(r => {
+    const itemDate = r.querySelector('.ord-item-date').value;
     const part = r.querySelector('.ord-part').value.trim();
     const category = r.querySelector('.ord-category').value.trim();
     const qty = parseFloat(r.querySelector('.ord-qty').value) || 0;
     const unit = r.querySelector('.ord-unit').value.trim();
     const rate = parseFloat(r.querySelector('.ord-rate').value) || 0;
     const amount = parseFloat(r.querySelector('.ord-amt').textContent) || 0;
-
-    if (part) items.push({ part, category, qty, unit, rate, amount: amount.toFixed(2) });
+    if (part && !itemDate) missingDate = true;
+    if (part) items.push({ itemDate, date: itemDate, part, category, qty, unit, rate, amount: amount.toFixed(2) });
   });
-
-  if (!items.length) return alert("कमीत कमी एक item add करा.");
+  if (!items.length) return alert('कमीत कमी एक item add करा.');
+  if (missingDate) return alert('प्रत्येक Item साठी Date निवडा.');
 
   let id = selectedOrderId;
-  if (!id || !id.startsWith("ORD-")) {
-    id = getNextOrderId();
-}
+  if (!id || !id.startsWith('ORD-')) id = getNextOrderId();
+  const oldIndex = DATA.orders.findIndex(o => o.id === id);
+  const rec = {
+    id,
+    // जुन्या report/WhatsApp compatibility साठी पहिल्या item ची तारीख ठेवली आहे;
+    // Order form मध्ये आता एकच Date field नाही.
+    date: items[0].itemDate,
+    client, work, status, invoiceId, merchantName, merchantContact, paymentStatus,
+    items,
+    expenseTransferred: false
+  };
 
-
-const rec = {
-  id,
-  date,
-  client,
-  work,
-  status,
-  invoiceId,
-  merchantName,
-  merchantContact,
-  paymentStatus,
-  items,
-  expenseTransferred: false   // ✅ MUST
-};
-
-
-
-
-  const idx = DATA.orders.findIndex(o => o.id === id);
-  if (idx !== -1) {
-    DATA.orders[idx] = rec;
-    if (rec.expenseTransferred) {
-    updateExpenseFromOrder(rec);
-  }
-    alert("ऑर्डर अपडेट झाली ✅: " + id);
-  
-  } else {
-    DATA.orders.push(rec);
-    alert("ऑर्डर सेव्ह झाली ✅: " + id);
-  }
+  if (oldIndex !== -1) DATA.orders[oldIndex] = rec;
+  else DATA.orders.push(rec);
+  syncOrderExpenseRecord(rec);
 
   selectedOrderId = null;
   saveData();
   if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value);
-  //syncReceivedOrdersToExpensesCombined();
   renderOrders();
-
-  // form clear
+  renderExpensesList(invoiceId);
   el('ord-client').value = '';
   el('ord-work').value = '';
   el('order-items').innerHTML = '';
@@ -9073,81 +9053,38 @@ const rec = {
 }
 
 function renderOrders() {
-    const box = el('saved-orders');
-    if (!box) return;
+  const box = el('saved-orders');
+  if (!box) return;
+  box.innerHTML = '';
+  const selectedInvoice = el('order-invoice-select')?.value || '';
+  if (!selectedInvoice) return;
 
-    box.innerHTML = '';
-
-    // ✅ NEW ADD (Invoice filter)
-    const selectedInvoice = el('order-invoice-select')?.value || '';
-
-    if (!selectedInvoice) {
-        box.innerHTML = '';
-        return;   // invoice select नसेल तर काहीही दाखवू नका
-    }
-
-    
-    (DATA.orders || [])
-.filter(o => o.invoiceId === selectedInvoice)
-.sort((a, b) => b.id.localeCompare(a.id))
-.forEach(r => {
-
-        const div = document.createElement('div');
-        div.className = "p-2 border rounded bg-gray-700 mb-1 text-sm";
-        const totalAmount = r.items.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
-
-        let html = `
-            <div class="font-bold text-lg text-yellow-400">
-                ${r.id} | ${formatDateToInput(r.date)} | ${r.client || ''} | ${r.work || ''}
-            </div>
-            <div class="text-white">
-                Invoice: ${r.invoiceId || 'N/A'} | Status: ${r.status || 'N/A'} 
-                | Merchant: ${r.merchantName || 'N/A'} | Payment: ${r.paymentStatus || 'N/A'}
-                | Total: ₹${totalAmount.toFixed(2)}
-            </div>
-            <ul class="list-disc list-inside ml-4 text-xs mt-1">
-        `;
-
-        r.items.forEach(it => {
-            html += `
-                <li>${it.part} - ${it.qty} ${it.unit} @ ₹${it.rate} = ₹${it.amount}</li>
-            `;
-        });
-        
-        html += `
-            </ul>
-            <div class="flex gap-2 mt-2"> 
-  <button class="smallbtn" onclick="loadOrder('${r.id}')">Load</button> 
-  <button class="smallbtn" onclick="shareOrder('${r.id}')">Share</button> 
-
-  ${
-    r.expenseTransferred
-      ? `<button class="smallbtn bg-gray-500" disabled>Transferred</button>`
-      : `<button class="smallbtn bg-green-600"
-          onclick="transferOrderToExpenses('${r.id}')">
-          Transfer
-        </button>`
-  }
-
-  <button class="smallbtn bg-red-500" onclick="deleteOrder('${r.id}')">Delete</button> 
-</div>
-
-
-        `;
-        div.innerHTML = html;
-        box.appendChild(div);
+  (DATA.orders || []).filter(o => o.invoiceId === selectedInvoice)
+    .sort((a, b) => b.id.localeCompare(a.id)).forEach(r => {
+      const div = document.createElement('div');
+      div.className = 'p-2 border rounded bg-gray-700 mb-1 text-sm';
+      const totalAmount = (r.items || []).reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+      let html = `<div class="font-bold text-lg text-yellow-400">${r.id} | ${r.client || ''} | ${r.work || ''}</div>
+        <div class="text-white">Invoice: ${r.invoiceId || 'N/A'} | Status: ${r.status || 'N/A'} | Merchant: ${r.merchantName || 'N/A'} | Payment: ${r.paymentStatus || 'N/A'} | Total: ₹${totalAmount.toFixed(2)}</div>
+        <ul class="list-disc list-inside ml-4 text-xs mt-1">`;
+      (r.items || []).forEach(it => {
+        html += `<li>${it.itemDate || it.date || r.date || ''} | ${it.part} - ${it.qty} ${it.unit} @ ₹${it.rate} = ₹${it.amount}</li>`;
+      });
+      html += `</ul><div class="flex gap-2 mt-2">
+        <button class="smallbtn" onclick="loadOrder('${r.id}')">Load</button>
+        <button class="smallbtn" onclick="shareOrder('${r.id}')">Share</button>
+        <button class="smallbtn bg-red-500" onclick="deleteOrder('${r.id}')">Delete</button>
+      </div>`;
+      div.innerHTML = html;
+      box.appendChild(div);
     });
 }
 
-// ✅ LOAD function (Category per item load होईल)
 function loadOrder(id) {
   const rec = (DATA.orders || []).find(x => x.id === id);
-  if (!rec) return alert("Order not found!");
-
+  if (!rec) return alert('Order not found!');
   selectedOrderId = id;
   show('orders');
-
-  el('ord-date').value = formatDateToInput(rec.date);
   el('ord-client').value = rec.client || '';
   el('ord-work').value = rec.work || '';
   el('order-status').value = rec.status || '';
@@ -9155,9 +9092,8 @@ function loadOrder(id) {
   el('merchant-name').value = rec.merchantName || '';
   el('merchant-contact').value = rec.merchantContact || '';
   el('payment-status').value = rec.paymentStatus || '';
-
   el('order-items').innerHTML = '';
-  (rec.items || []).forEach(it => addOrderRow(it));
+  (rec.items || []).forEach(it => addOrderRow({ ...it, itemDate: it.itemDate || it.date || rec.date || '' }));
 }
 
 function shareOrder(orderId) {
@@ -9305,17 +9241,14 @@ function deleteOrder(id) {
 
   if (!confirm(`Are you sure you want to delete Order ${id}?`)) return;
 
-  // 1) Remove order
+  const invoiceNo = ord.invoiceId;
   DATA.orders = DATA.orders.filter(o => o.id !== id);
-
-  // 2) Remove ONLY expenses created by THIS ORDER
-  DATA.expenses = DATA.expenses.filter(e => e.orderId !== id);
-
+  // फक्त या Order ने तयार केलेली Expense नोंद काढा; manual/इतर Order नोंदी सुरक्षित.
+  DATA.expenses = DATA.expenses.filter(e => !(e.source === 'order' && e.orderId === id));
   saveData();
   alert(`Order ${id} and related Expenses deleted.`);
-  
-  renderOrdersList?.();
-  renderExpensesList?.();
+  renderOrders();
+  if (invoiceNo) renderExpensesList(invoiceNo);
 }
 
 
@@ -9387,103 +9320,13 @@ function getNextOrderId() {
 
 
 function transferOrderToExpenses(orderId) {
-  expenseIdToEdit = null;   // force NEW entry
-
-  const order = DATA.orders.find(o => o.id === orderId);
-  if (!order) return alert("Order not found");
-
-  if (order.expenseTransferred)
-    return alert("हा Order आधीच Expenses मध्ये टाकला आहे");
-
-  if (!order.invoiceId)
-    return alert("Invoice No नाही");
-
-  const invoiceNo = order.invoiceId;
-  const items = order.items || [];
-
-  // 🔍 same invoice expense आहे का
-  let existing = DATA.expenses.find(e => e.invoiceNo === invoiceNo);
-
-  // ===============================
-  // 🔁 IF EXPENSE ALREADY EXISTS
-  // ===============================
-  if (existing) {
-    const names = existing.name.split(',').map(s => s.trim());
-    const qtys  = existing.quantity.split(',').map(s => s.trim());
-    const units = existing.unit.split(',').map(s => s.trim());
-    const rates = existing.rate.split(',').map(s => s.trim());
-    const cats  = existing.category.split(',').map(s => s.trim());
-    const banks = String(existing.bank || '').split(',').map(s => s.trim());
-    const dates = existing.date
-      ? existing.date.split(',').map(s => s.trim())
-      : [];
-
-    items.forEach(it => {
-      names.push(it.part);
-      qtys.push(it.qty);
-      units.push(it.unit);
-      rates.push(it.rate);
-      cats.push(it.category || "Order Material");
-      banks.push('Cash');
-
-      // ⭐⭐⭐ MOST IMPORTANT FIX ⭐⭐⭐
-      dates.push(order.date);
-    });
-
-    existing.name = names.join(', ');
-    existing.quantity = qtys.join(', ');
-    existing.unit = units.join(', ');
-    existing.rate = rates.join(', ');
-    existing.category = cats.join(', ');
-    existing.bank = names.map((_, i) => banks[i] || 'Cash').join(', ');
-    existing.date = dates.join(', ');
-
-    // 🔢 amount recalc
-    existing.amount = names.reduce((sum, _, i) => {
-      return sum +
-        (parseFloat(qtys[i]) || 0) *
-        (parseFloat(rates[i]) || 0);
-    }, 0).toFixed(2);
-
-  }
-  // ===============================
-  // ➕ NEW EXPENSE CREATE
-  // ===============================
-  else {
-    const totalAmt = items.reduce(
-      (s, it) => s + (parseFloat(it.amount) || 0), 0
-    );
-
-    DATA.expenses.push({
-      id: 'EXP-' + String(++DATA.counters.exp).padStart(6, '0'),
-      invoiceNo,
-
-      // ⭐⭐⭐ EACH ITEM HAS DATE ⭐⭐⭐
-      date: items.map(() => order.date).join(', '),
-
-      category: items.map(i => i.category || "Order Material").join(', '),
-      bank: items.map(() => 'Cash').join(', '),
-      name: items.map(i => i.part).join(', '),
-      quantity: items.map(i => i.qty).join(', '),
-      unit: items.map(i => i.unit).join(', '),
-      rate: items.map(i => i.rate).join(', '),
-      amount: totalAmt.toFixed(2),
-
-      source: "order",
-      orderId: order.id
-    });
-  }
-
-  // 🔒 order lock
-  order.expenseTransferred = true;
-
+  const order = (DATA.orders || []).find(o => o.id === orderId);
+  if (!order) return alert('Order not found');
+  syncOrderExpenseRecord(order);
   saveData();
   renderOrders();
-  renderExpensesList();
-
-  alert("Order Expenses मध्ये transfer झाला ✔");
+  renderExpensesList(order.invoiceId);
 }
-
 
 
 function updateExpenseFromOrder(order) {
@@ -9497,7 +9340,7 @@ function updateExpenseFromOrder(order) {
 
   const items = order.items || [];
 
-  exp.date = order.date;
+  exp.date = items.map(i => i.itemDate || i.date || order.date || '').join(', ');
   exp.category = items.map(i => i.category || "Order Material").join(', ');
   exp.bank = items.map(() => 'Cash').join(', ');
   exp.name = items.map(i => i.part).join(', ');
@@ -9518,7 +9361,7 @@ el('exp-filter-date').addEventListener('change', () => {
   const selDate = el('exp-filter-date').value;
   if (!invoiceNo || !selDate) return;
 
-  const rec = DATA.expenses.find(e => e.invoiceNo === invoiceNo);
+  const rec = getInvoiceExpenseAggregate(invoiceNo);
   if (!rec) return alert("No data for this invoice");
 
   // clear rows
