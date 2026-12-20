@@ -992,7 +992,7 @@ img, canvas, iframe { max-width: 100%; }
 .home-eyebrow,.home-section-label{color:#7dd3fc;font-size:10px;font-weight:800;letter-spacing:1.5px}
 .home-welcome h1{margin:4px 0;color:#fff;font-size:25px;font-weight:800}
 .home-welcome p{margin:0;color:#dbeafe;font-size:13px}
-.home-live-badge{flex-shrink:0;padding:7px 10px;border-radius:30px;background:rgba(2,6,23,.28);color:#d1fae5;font-size:10px;font-weight:800;letter-spacing:.6px}
+.home-live-badge{flex-shrink:0;padding:7px 10px;border:0;border-radius:30px;background:rgba(2,6,23,.28);color:#d1fae5;font-size:10px;font-weight:800;letter-spacing:.6px;cursor:pointer}
 .home-live-badge span{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#4ade80;box-shadow:0 0 8px #4ade80}
 #summary-cards{gap:12px!important}
 #summary-cards .card-summary{min-width:0;padding:16px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.13);box-shadow:0 7px 18px rgba(0,0,0,.22);transition:transform .2s ease,box-shadow .2s ease}
@@ -1194,7 +1194,7 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
         <h1>Business Dashboard</h1>
         <p>Welcome back — your business overview at a glance.</p>
       </div>
-      <div class="home-live-badge"><span></span> LIVE OVERVIEW</div>
+      <button type="button" class="home-live-badge" id="ve-sync-status-badge" onclick="window.veManualSync&&window.veManualSync()" title="Cloud Sync तपासण्यासाठी क्लिक करा"><span></span> ONLINE</button>
     </div> 
     
     <div id="summary-cards" class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
@@ -1222,6 +1222,10 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
 </div>
 
 </div>
+    <section id="home-paid-shortcuts" class="mt-3 mb-4 p-3 rounded-xl" style="background:#172437;border:1px solid #2b3b52">
+      <div class="font-bold mb-2">₹ Paid Payment – Quick View</div>
+      <div id="home-paid-shortcuts-list" class="space-y-2 text-sm"><span class="text-gray-400">Paid Payment नोंदी उपलब्ध नाहीत.</span></div>
+    </section>
     
     <div id="current-filter-display" class="mb-6 text-lg font-semibold text-center py-2 rounded-lg bg-gray-700">
         Current Filter: <span id="current-invoice-no" class="text-yellow-400">All Data</span>
@@ -2309,12 +2313,104 @@ function loadData(){
   DATA.paidPayments = DATA.paidPayments || [];
   DATA.homeExpenses = DATA.homeExpenses || [];
   DATA.homeMaterials = DATA.homeMaterials || [];
-  if (normalizeExpenseBankData()) localStorage.setItem(KEY, JSON.stringify(DATA));
+  const normalizedBanks = normalizeExpenseBankData();
+  const attendanceExpensesChanged = syncLaborAttendanceExpenses();
+  if (normalizedBanks || attendanceExpensesChanged) localStorage.setItem(KEY, JSON.stringify(DATA));
 
   renderAll(); 
 }
 
+// Build idempotent Expenses rows from Labor Attendance without changing
+// the Labor Attendance form or its save workflow.
+function syncLaborAttendanceExpenses(){
+  if (!Array.isArray(DATA.labor)) return false;
+  if (!Array.isArray(DATA.expenses)) DATA.expenses = [];
+  const validKeys = new Set();
+  let changed = false;
+  const hashKey = value => {
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i++) { hash ^= value.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+    return (hash >>> 0).toString(36);
+  };
+  const norm = value => String(value ?? '').trim().toLowerCase();
+  const normDate = value => {
+    const raw = String(value ?? '').trim();
+    let m = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return `${m[1]}-${String(m[2]).padStart(2,'0')}-${String(m[3]).padStart(2,'0')}`;
+    m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    return m ? `${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}` : raw;
+  };
+  const alreadyEnteredManually = (workerName, date, category, amount, itemName) => DATA.expenses.some(exp => {
+    if (exp.source === 'labor-attendance') return false;
+    const dates = String(exp.date || '').split(',').map(normDate);
+    const names = String(exp.name || '').split(',').map(norm);
+    const cats = String(exp.category || '').split(',').map(norm);
+    const qtys = String(exp.quantity || '').split(',').map(v => parseFloat(v) || 0);
+    const rates = String(exp.rate || '').split(',').map(v => parseFloat(v) || 0);
+    return dates.some((d, i) => d === date && cats[i] === norm(category) &&
+      (names[i] === norm(itemName) || names[i] === norm(workerName)) &&
+      Math.abs(qtys[i] * rates[i] - amount) < 0.01);
+  });
+  const attendanceDays = status => {
+    if (status === 'P') return 1;
+    if (status === 'PP') return 2;
+    if (status === 'P1Q') return 1.25;
+    if (status === 'P1H') return 1.5;
+    if (status === 'H') return 0.5;
+    return 0;
+  };
+
+  DATA.labor.forEach(lab => {
+    const worker = String(lab?.name || '').trim();
+    if (!worker) return;
+    (lab.days || []).forEach(day => {
+      const date = normDate(day?.date);
+      if (!date) return;
+      // उपस्थित दिवसांचा मजुरी खर्च (Per Day Rate × उपस्थिती). Advance कधीही Expenses मध्ये नाही.
+      const wageAmount = Math.round((Number(lab.rate) || 0) * attendanceDays(day?.status) * 100) / 100;
+      const entries = [
+        ...(wageAmount > 0 ? [{kind:'wage', amount:wageAmount, category:lab.category || 'Labor', itemName:worker, suffix:'Wage', unit:'Day'}] : []),
+        ...(Number(day.transport) > 0 ? [{kind:'transport', amount:Number(day.transport), category:'Transport', itemName:`${worker} Transport`, suffix:'Transport', unit:'Nos'}] : [])
+      ];
+      // No wage/transport for absent or zero-value entries; clean any stale generated row.
+      ['wage','transport'].forEach(kind => {
+        const key = `${norm(worker)}|${date}|${kind}`;
+        const existingIndex = DATA.expenses.findIndex(e => e && e.source === 'labor-attendance' && e.sourceLaborKey === key);
+        const entry = entries.find(x => x.kind === kind);
+        if (!entry || !(entry.amount > 0)) {
+          if (existingIndex >= 0) { DATA.expenses.splice(existingIndex, 1); changed = true; }
+        }
+      });
+      entries.forEach(entry => {
+        const key = `${norm(worker)}|${date}|${entry.kind}`;
+        const id = `LABATT-${hashKey(key)}`;
+        validKeys.add(key);
+        if (alreadyEnteredManually(worker, date, entry.category, entry.amount, entry.itemName)) {
+          const existingIndex = DATA.expenses.findIndex(e => e && e.source === 'labor-attendance' && e.sourceLaborKey === key);
+          if (existingIndex >= 0) { DATA.expenses.splice(existingIndex, 1); changed = true; }
+          return;
+        }
+        const row = {
+          id, invoiceNo:lab.invno || lab.invoiceNo || lab.invoiceId || 'N/A', date,
+          category:entry.category, bank:'Cash', name:entry.itemName,
+          quantity:entry.kind === 'wage' ? String(attendanceDays(day?.status)) : '1',
+          unit:entry.unit, rate:entry.kind === 'wage' ? (Number(lab.rate)||0).toFixed(2) : entry.amount.toFixed(2),
+          amount:entry.amount.toFixed(2), source:'labor-attendance', sourceLaborKey:key
+        };
+        const existingIndex = DATA.expenses.findIndex(e => e && e.source === 'labor-attendance' && e.sourceLaborKey === key);
+        if (existingIndex >= 0) {
+          if (JSON.stringify(DATA.expenses[existingIndex]) !== JSON.stringify(row)) { DATA.expenses[existingIndex] = row; changed = true; }
+        } else { DATA.expenses.push(row); changed = true; }
+      });
+    });
+  });
+  const before = DATA.expenses.length;
+  DATA.expenses = DATA.expenses.filter(e => e?.source !== 'labor-attendance' || validKeys.has(e.sourceLaborKey));
+  if (DATA.expenses.length !== before) changed = true;
+  return changed;
+}
 function saveData(){
+  syncLaborAttendanceExpenses();
   const json = JSON.stringify(DATA);
   localStorage.setItem(KEY, json);
   renderAll();
@@ -2575,6 +2671,7 @@ function renderHExpenses() {
       });
     });
   });
+  // Labor Attendance Advance H.Expenses मध्ये दाखवायची नाही; फक्त Transport DATA.expenses मधून येतो.
   (DATA.homeExpenses || []).forEach(r => records.push({...r,source:'home',name:r.description||'Home Expense',invoice:'Home Entry',particular:r.description||'',credit:r.type==='in'?amount(r.amount):0,debit:r.type==='out'?amount(r.amount):0}));
 
   const bankTotals = Object.fromEntries(bankNames.map(bank => [bank,{credit:0,debit:0}]));
@@ -3064,9 +3161,117 @@ function updateHomeSummary(invoiceId = "") {
   el('total-received-amount').textContent = "₹ " + receivedTotal.toFixed(2);
   el('total-paid-amount').textContent = "₹ " + paidPaymentTotal.toFixed(2);
   el('total-profit-amount').textContent = "₹ " + profitTotal.toFixed(2);
+  if (typeof renderHomePaidShortcuts === 'function') renderHomePaidShortcuts();
 }
 
 
+
+function renderHomePaidShortcuts() {
+  const box = el('home-paid-shortcuts-list');
+  if (!box) return;
+  const rows = Array.isArray(DATA.paidPayments) ? DATA.paidPayments : [];
+  const grouped = new Map();
+  rows.forEach(p => {
+    const name = String(p.name || p.client || '—').trim();
+    const invoice = String(p.invoiceNo || 'N/A').trim();
+    const key = invoice + '|' + name.toLowerCase();
+    if (!grouped.has(key)) grouped.set(key, {name, invoice, partyType:p.partyType||'Other', contact:p.contact||'', total:0, count:0, lastDate:'', payments:[], orderIds:[]});
+    const g = grouped.get(key);
+    g.total += Number(p.amount) || 0; g.count++; g.payments.push(p); if (p.orderId && p.orderId !== 'N/A' && !g.orderIds.includes(String(p.orderId))) g.orderIds.push(String(p.orderId));
+    if (String(p.date||'') > g.lastDate) g.lastDate = String(p.date||'');
+  });
+  // Home Quick View follows the same Paid cutoff as the Paid Payment Balance Report.
+  // Entries through 13-12-2026 are treated as fully Paid for display only.
+  const paidCutoff = new Date(2026, 11, 13);
+  const reportDate = value => {
+    if (!value) return null;
+    const raw = String(value).trim();
+    let m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    if (m) return new Date(Number(m[3]), Number(m[2])-1, Number(m[1]));
+    m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]));
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  };
+  const isAfterPaidCutoff = value => { const d=reportDate(value); return !!d && d>paidCutoff; };
+  const settled = g => {
+    // Business rule: every saved payment dated through 13-12-2026 is considered fully paid.
+    // Hide these legacy groups even when their invoice/order link is N/A or the bill lookup fails.
+    if (g.payments && g.payments.length && g.payments.every(p => { const d=reportDate(p.date); return !!d && d<=paidCutoff; })) return true;
+    const norm = v => String(v||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+    const target = norm(String(g.name||'').replace(/\s*\(self\)\s*$/i,''));
+    let bill = 0, legacyPaid = 0, attendancePaid = 0;
+    (DATA.orders||[]).filter(o => String(o.invoiceId||o.invoiceNo||'') === g.invoice && (g.orderIds.includes(String(o.id||'')) || norm(String(o.merchantName||o.name||'').replace(/\s*\(self\)\s*$/i,'')) === target))
+      .forEach(o => { bill += (o.items||[]).reduce((sum,it)=>sum+(Number(it.amount)||0),0); });
+    (DATA.expenses||[]).filter(e => String(e.invoiceNo||'') === g.invoice && !e.orderId).forEach(e => {
+      const names=String(e.name||'').split(',').map(x=>x.trim());
+      const dates=String(e.date||'').split(',').map(x=>x.trim());
+      const qtys=String(e.quantity||'').split(',').map(x=>x.trim());
+      const rates=String(e.rate||'').split(',').map(x=>x.trim());
+      names.forEach((n,i)=>{ if(norm(n)===target) { const amount=(Number(qtys[i])||0)*(Number(rates[i])||0); bill+=amount; const d=reportDate(dates[i]||e.date); if(d && d<=paidCutoff) legacyPaid+=amount; } });
+    });
+    (DATA.labor||[]).filter(l => String(l.invno||'') === g.invoice && norm(l.name) === target).forEach(l => {
+      bill=Math.max(bill,Number(l.totalPay)||0);
+      (l.days||[]).forEach(d=>{ if(isAfterPaidCutoff(d.date)) attendancePaid+=(Number(d.advance)||0); });
+    });
+    // Manual Paid Payment history dated on/before 13-12-2026 is also treated as settled.
+    // Previously only old Expense rows were counted here, so an old manual payment
+    // (e.g. Swami Samarth Traders paid on 30-10-2026) was ignored by Home Quick View.
+    const manualPaidThroughCutoff = rows.filter(p =>
+      String(p.invoiceNo||'N/A').trim()===g.invoice &&
+      norm(p.name||p.client)===target &&
+      !isAfterPaidCutoff(p.date)
+    ).reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+    const postCutoffPaid = rows.filter(p => String(p.invoiceNo||'N/A').trim()===g.invoice && norm(p.name||p.client)===target && isAfterPaidCutoff(p.date)).reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+    const paid = Math.min(bill, legacyPaid + manualPaidThroughCutoff + postCutoffPaid + attendancePaid);
+    g.balance = bill > 0 ? Math.max(0, bill - paid) : g.total;
+    // If bill details are unavailable, do not hide a record based only on its payment total.
+    return bill > 0 && paid >= bill - 0.009;
+  };
+  const list = [...grouped.values()].filter(g => !settled(g)).sort((a,b)=>b.lastDate.localeCompare(a.lastDate)).slice(0,6);
+  if (!list.length) { box.innerHTML = '<span class="text-gray-400">बाकी Paid Payment नोंदी उपलब्ध नाहीत.</span>'; return; }
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  box.innerHTML = list.map(g => `<button type="button" class="w-full text-left p-2 rounded-lg" style="background:#223247;border:1px solid #3b526b" onclick="openHomePaidEntry('${esc(g.invoice)}','${esc(g.name)}','${esc(g.partyType)}','${esc(g.contact)}')"><span class="font-semibold">${esc(g.name)}</span> <span class="text-gray-400">(${esc(g.partyType)})</span><span class="float-right font-bold text-green-300">₹${(g.balance ?? g.total).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><div class="text-xs text-gray-400 mt-1">Invoice: ${esc(g.invoice)} · ${g.count} payment(s) · Latest: ${esc(g.lastDate)} · Click to open Paid Payment</div></button>`).join('');
+}
+
+function loadPaidPaymentHistoryIntoForm(invoice, name) {
+  const norm = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const inv = String(invoice || '').trim();
+  const target = norm(name);
+  const history = (DATA.paidPayments || []).filter(p =>
+    String(p.invoiceNo || '').trim() === inv && norm(p.name || p.client) === target
+  ).sort((a,b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const rows = el('pp-rows');
+  if (!rows) return;
+  rows.innerHTML = '';
+  history.forEach(p => {
+    addPaidRow({date:p.date || '', amount:p.amount ?? '', bank:p.bank || '', note:p.note || ''});
+    const row = rows.lastElementChild;
+    if (row) {
+      // Existing saved payments are shown for reference; only newly added rows are saved again.
+      row.dataset.savedHistory = 'true';
+      row.querySelectorAll('input,select').forEach(field => {
+        field.disabled = true;
+        field.style.opacity = '0.85';
+      });
+      const remove = row.querySelector('button');
+      if (remove) remove.disabled = true;
+    }
+  });
+  // Keep one clean row ready for a new payment; previous history remains untouched.
+  addPaidRow({date:new Date().toISOString().slice(0,10), amount:'', bank:'', note:'Payment'});
+}
+
+function openHomePaidEntry(invoice, name, partyType, contact) {
+  show('paid');
+  const inv = el('pp-invno');
+  if (inv && invoice && invoice !== 'N/A') { inv.value = invoice; handleInvoiceSelectInPaid(invoice); }
+  if (el('pp-name')) el('pp-name').value = name || '';
+  if (el('pp-party-type')) el('pp-party-type').value = partyType || 'Other';
+  if (el('pp-contact')) el('pp-contact').value = contact || '';
+  loadPaidPaymentHistoryIntoForm(invoice, name);
+  window.scrollTo({top:0,behavior:'smooth'});
+}
 
 /* ---------- Number to Words (Indian Rupees) ---------- */
 function numberToWords(amount){
@@ -9691,6 +9896,7 @@ function addPaidRow(data = {}) {
     const parent = el('pp-rows');
     const row = document.createElement('div');
     row.className = 'pp-row p-3 border rounded bg-gray-700 grid grid-cols-5 gap-2 text-sm items-center';
+    if (data.id) row.dataset.paymentId = String(data.id);
     row.innerHTML = `
         <input type="date" class="pp-date w-full col-span-1" placeholder="Date" value="${data.date || new Date().toISOString().slice(0, 10)}">
         <input type="number" class="pp-amount w-full col-span-1" placeholder="Paid Amt (₹)" value="${data.amount || ''}">
@@ -9745,7 +9951,7 @@ function handleInvoiceSelectInPaid(invNo) {
 
 
 
-function savePaidPayment() {
+async function savePaidPayment() {
     const invNo = el('pp-invno').value.trim();
     const orderId = el('pp-order-id').value.trim();
     const client = el('pp-client').value.trim();
@@ -9754,58 +9960,92 @@ function savePaidPayment() {
     const labor = el('pp-labor').value.trim();
     const partyType = el('pp-party-type')?.value || 'Other';
     const contact = el('pp-contact')?.value.trim() || '';
-
     if (!invNo && !orderId) return alert("Please select Invoice No. or Order ID.");
     if (!name) return alert("Enter Merchant / Contractor / Labor Name.");
 
-    const newEntries = [];
+    const box = el('pp-rows');
+    const editingIds = new Set((box?.dataset.editingPaymentIds || '').split(',').filter(Boolean));
+    const presentIds = new Set();
+    const entries = [];
     document.querySelectorAll('#pp-rows .pp-row').forEach(r => {
+      const id = String(r.dataset.paymentId || '');
       const date = r.querySelector('.pp-date').value || new Date().toISOString().slice(0,10);
       const amount = parseFloat(r.querySelector('.pp-amount').value) || 0;
       const note = r.querySelector('.pp-note').value || '';
       const bank = r.querySelector('.pp-bank').value || 'Cash';
-      if (amount > 0) newEntries.push({date, amount, note, bank});
+      if (id && amount > 0) presentIds.add(id);
+      if (amount > 0) entries.push({id, date, amount, note, bank});
     });
-    if (!newEntries.length) return alert('प्रत्यक्ष दिलेली Payment रक्कम भरा.');
+    if (!entries.length) return alert('प्रत्यक्ष दिलेली Payment रक्कम भरा.');
 
-    // Every save appends new dated entries. Existing history is never replaced.
-    let addedCount = 0;
-    newEntries.forEach(en => {
+    // Loaded history rows are updated by their original IDs; removed rows are deleted.
+    // Only rows without an ID are treated as genuinely new payments.
+    if (editingIds.size) {
+      DATA.paidPayments = (DATA.paidPayments || []).filter(pp => !(editingIds.has(String(pp.id || '')) && !presentIds.has(String(pp.id || ''))));
+    }
+    let addedCount = 0, updatedCount = 0;
+    for (const en of entries) {
+      if (en.id && editingIds.has(en.id)) {
+        const old = (DATA.paidPayments || []).find(pp => String(pp.id || '') === en.id);
+        if (old) {
+          Object.assign(old, {invoiceNo:invNo || 'N/A', orderId:orderId || 'N/A', client, work, name, labor, partyType, contact, date:en.date, amount:en.amount.toFixed(2), note:en.note, bank:en.bank});
+          updatedCount++;
+        }
+        continue;
+      }
       const duplicate = (DATA.paidPayments || []).some(pp =>
         pp.invoiceNo === (invNo || 'N/A') && pp.orderId === (orderId || 'N/A') &&
         String(pp.name||'') === name && String(pp.labor||'') === labor &&
         String(pp.date||'') === en.date && Number(pp.amount||0) === Number(en.amount) &&
         String(pp.bank||'Cash') === en.bank && String(pp.note||'') === en.note
       );
-      if (duplicate) return;
+      if (duplicate) continue;
       DATA.counters.pp = (DATA.counters.pp || 0) + 1;
-      DATA.paidPayments.push({
-        id: 'PP-' + String(DATA.counters.pp).padStart(6, '0'),
-        invoiceNo: invNo || 'N/A', orderId: orderId || 'N/A', client, work,
-        name, labor, partyType, contact, date: en.date,
-        amount: en.amount.toFixed(2), note: en.note, bank: en.bank
-      });
+      DATA.paidPayments.push({id:'PP-' + String(DATA.counters.pp).padStart(6,'0'), invoiceNo:invNo || 'N/A', orderId:orderId || 'N/A', client, work, name, labor, partyType, contact, date:en.date, amount:en.amount.toFixed(2), note:en.note, bank:en.bank});
       addedCount++;
-    });
-    if (!addedCount) return alert('हीच Payment नोंद आधीच सेव्ह आहे. Duplicate टाळण्यासाठी नवीन नोंद सेव्ह केली नाही.');
+    }
+
+    // If this party already has a valid Order-linked payment for the same invoice,
+    // discard its legacy N/A-order shadow group. Those orphan rows otherwise appear
+    // as a second Paid Payment entry beside the real Order-linked record.
+    if (orderId && orderId !== 'N/A') {
+      const normPaidParty = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const invKey = invNo || 'N/A';
+      const partyKey = normPaidParty(name);
+      const clientKey = normPaidParty(client);
+      const workKey = normPaidParty(work);
+      const hasCanonicalOrderPayment = (DATA.paidPayments || []).some(pp =>
+        String(pp.invoiceNo || 'N/A').trim() === invKey &&
+        String(pp.orderId || '').trim() === orderId &&
+        normPaidParty(pp.name || pp.client) === partyKey
+      );
+      if (hasCanonicalOrderPayment) {
+        DATA.paidPayments = (DATA.paidPayments || []).filter(pp => {
+          const orphanOrder = !pp.orderId || String(pp.orderId).trim() === '' || String(pp.orderId).trim() === 'N/A';
+          const sameParty = String(pp.invoiceNo || 'N/A').trim() === invKey &&
+            normPaidParty(pp.name || pp.client) === partyKey &&
+            (!clientKey || !normPaidParty(pp.client) || normPaidParty(pp.client) === clientKey) &&
+            (!workKey || !normPaidParty(pp.work) || normPaidParty(pp.work) === workKey);
+          return !(orphanOrder && sameParty);
+        });
+      }
+    }
 
     const ord = orderId && (DATA.orders || []).find(o => o.id === orderId);
     if (ord) {
-      const bill = (ord.items || []).reduce((sum, it) => sum + (parseFloat(it.amount) || 0), 0);
-      const paid = (DATA.paidPayments || []).filter(pp => pp.orderId === orderId).reduce((sum, pp) => sum + (parseFloat(pp.amount) || 0), 0);
+      const bill = (ord.items || []).reduce((sum,it)=>sum+(parseFloat(it.amount)||0),0);
+      const paid = (DATA.paidPayments || []).filter(pp=>pp.orderId===orderId).reduce((sum,pp)=>sum+(parseFloat(pp.amount)||0),0);
       ord.paymentStatus = paid >= bill ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
-      ord.amountPaid = paid;
-      ord.balance = Math.max(0, bill - paid);
+      ord.amountPaid = paid; ord.balance = Math.max(0,bill-paid);
     }
-
-    saveData();
+    if (!updatedCount && !addedCount && editingIds.size === 0) return alert('हीच Payment नोंद आधीच सेव्ह आहे. Duplicate टाळण्यासाठी नवीन नोंद सेव्ह केली नाही.');
+    await saveData();
+    if (box) { box.dataset.editingPaymentIds = ''; box.innerHTML = ''; }
     if (ord && typeof renderOrders === 'function') renderOrders();
     if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value);
-    alert(`${addedCount} Payment History नोंद सेव्ह झाली: ${name}`);
-    el('pp-rows').innerHTML = '';
-    addPaidRow();
-    renderPaidPayments();
-    renderVendorPaymentReport();
+    alert(`Payment नोंदी सेव्ह झाल्या. Updated: ${updatedCount}, New: ${addedCount}`);
+    el('pp-rows').innerHTML = ''; addPaidRow();
+    renderPaidPayments(); renderVendorPaymentReport();
 }
 
 function renderPaidPayments() {
@@ -9901,58 +10141,63 @@ function renderPaidPayments() {
 
 
 function loadPaidPayment(key) {
-    let recs;
+    let recs = [];
     let orderId = '';
 
     if (key.includes('^N/A^')) {
         const parts = key.split('^');
         const invNo = parts[0];
         const name = parts[2];
-        const labor = parts[3];
-        
-        recs = DATA.paidPayments.filter(pp => 
-            pp.invoiceNo === invNo && 
-            (!pp.orderId || pp.orderId === 'N/A' || pp.orderId === '') && 
-            pp.name === name && 
-            pp.labor === labor
+        const labor = parts.slice(3).join('^');
+        recs = (DATA.paidPayments || []).filter(pp =>
+            String(pp.invoiceNo || '') === invNo &&
+            (!pp.orderId || pp.orderId === 'N/A' || pp.orderId === '') &&
+            String(pp.name || '') === name &&
+            String(pp.labor || 'N/A') === labor
         );
-        
-        el('pp-order-id').value = '';
-
+        if (el('pp-order-id')) el('pp-order-id').value = '';
     } else {
-        const parts = key.split('_');
-        const invNo = parts[0];
-        orderId = parts[1];
-
-        recs = DATA.paidPayments.filter(pp => 
-            pp.invoiceNo === invNo && pp.orderId === orderId
+        const splitAt = key.indexOf('_');
+        const invNo = key.slice(0, splitAt);
+        orderId = key.slice(splitAt + 1);
+        recs = (DATA.paidPayments || []).filter(pp =>
+            String(pp.invoiceNo || '') === invNo && String(pp.orderId || '') === orderId
         );
-
-        el('pp-order-id').value = orderId;
+        if (el('pp-order-id')) el('pp-order-id').value = orderId;
     }
-    
-    if(recs.length === 0) return alert('Paid Payment records not found.');
 
+    if (!recs.length) return alert('Paid Payment records not found.');
+
+    // Load button now brings the actual saved dates, amounts, bank and notes
+    // into the form. Unchanged rows are protected by savePaidPayment duplicate check.
     const r0 = recs[0];
     show('paid');
-
-    el('pp-invno').value = r0.invoiceNo;
-    el('pp-client').value = r0.client || '';
-    el('pp-work').value = r0.work || '';
-    el('pp-name').value = r0.name || '';
-    el('pp-labor').value = r0.labor || '';
+    const invoiceSelect = el('pp-invno');
+    if (invoiceSelect) {
+        invoiceSelect.value = r0.invoiceNo || '';
+        handleInvoiceSelectInPaid(r0.invoiceNo || '');
+        invoiceSelect.value = r0.invoiceNo || '';
+    }
+    if (el('pp-client')) el('pp-client').value = r0.client || '';
+    if (el('pp-work')) el('pp-work').value = r0.work || '';
+    if (el('pp-name')) el('pp-name').value = r0.name || '';
+    if (el('pp-labor')) el('pp-labor').value = r0.labor || '';
     if (el('pp-contact')) el('pp-contact').value = r0.contact || '';
     if (el('pp-party-type')) el('pp-party-type').value = r0.partyType || 'Other';
 
-    // Start a fresh payment row; old dated entries remain in history and are not re-saved.
-    el('pp-rows').innerHTML = '';
-    addPaidRow();
-    if (orderId && orderId !== 'N/A') {
-        const orderSelect = el('pp-order-id');
-        if (orderSelect) orderSelect.value = orderId;
+    const rowBox = el('pp-rows');
+    if (rowBox) {
+        rowBox.innerHTML = '';
+        rowBox.dataset.editingPaymentIds = recs.map(p => String(p.id || '')).filter(Boolean).join(',');
+        recs.slice().sort((a,b) => String(a.date||'').localeCompare(String(b.date||''))).forEach(p => {
+            addPaidRow({id:p.id || '', date:p.date || '', amount:p.amount ?? '', bank:p.bank || 'Cash', note:p.note || ''});
+        });
+        // Keep a fresh row available for adding the next payment.
+        addPaidRow({date:new Date().toISOString().slice(0,10), amount:'', bank:'', note:'Payment'});
     }
+    if (orderId && orderId !== 'N/A' && el('pp-order-id')) el('pp-order-id').value = orderId;
+    window.scrollTo({top:0, behavior:'smooth'});
 }
-
 
 
 
@@ -9979,11 +10224,29 @@ function renderVendorPaymentReport() {
   const categoryList=el('pp-category-options');
   if(categoryList){categoryList.innerHTML='';(DATA.categories||[]).forEach(cat=>{const opt=document.createElement('option');opt.value=cat;categoryList.appendChild(opt);});}
   const groups = new Map();
+  // Paid Payment Balance Report साठीच 13-12-2026 पर्यंतच्या Expenses नोंदी पूर्ण Paid मानायच्या.
+  // हा display-only नियम आहे; DATA, Home Screen किंवा इतर reports बदलत नाहीत.
+  const paidCutoff = new Date(2026, 11, 13);
+  const reportDate = value => {
+    if (!value) return null;
+    const raw = String(value).trim();
+    let m = raw.match(/^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})$/);
+    if (m) return new Date(Number(m[3]), Number(m[2])-1, Number(m[1]));
+    m = raw.match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]));
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  };
+  const isAfterPaidCutoff = value => {
+    const d = reportDate(value);
+    return !!d && d > paidCutoff;
+  };
   const addBill = (name, contact, category, partyType, amount, invoiceNo, orderId) => {
     if (!name) return;
     const key = [name.toLowerCase(), String(category||'').toLowerCase(), String(partyType||'').toLowerCase()].join('|');
-    if (!groups.has(key)) groups.set(key, {name, contact:contact||'', category:category||'Other', partyType:partyType||'Other', bill:0, invoiceNos:new Set(), orderIds:new Set()});
+    if (!groups.has(key)) groups.set(key, {name, contact:contact||'', category:category||'Other', partyType:partyType||'Other', bill:0, legacyExpensePaid:0, invoiceNos:new Set(), orderIds:new Set()});
     const g=groups.get(key); g.bill += Number(amount)||0; if(contact&&!g.contact)g.contact=contact; if(invoiceNo)g.invoiceNos.add(invoiceNo); if(orderId)g.orderIds.add(orderId);
+    return g;
   };
   // Order bills are the authoritative merchant bills. A transferred order is not added twice.
   (DATA.orders||[]).filter(o => String(o.invoiceId||'') === activeInvoice).forEach(o => {
@@ -10005,7 +10268,11 @@ function renderVendorPaymentReport() {
       const amount=(Number(qtys[i])||0)*(Number(rates[i])||0);
       // Legacy expense rows that are explicitly linked to an order are represented by the order above.
       if(exp.orderId) return;
-      addBill(name, '', category, partyType, amount, exp.invoiceNo, '');
+      const expenseGroup = addBill(name, '', category, partyType, amount, exp.invoiceNo, '');
+      // 13-12-2026 पर्यंतची प्रत्येक Expenses entry पूर्ण Paid धरायची.
+      if (expenseGroup && reportDate(dates[i] || exp.date) && reportDate(dates[i] || exp.date) <= paidCutoff) {
+        expenseGroup.legacyExpensePaid += amount;
+      }
     });
   });
   const payments=(DATA.paidPayments||[]).filter(p => String(p.invoiceNo||'') === activeInvoice);
@@ -10054,21 +10321,24 @@ function renderVendorPaymentReport() {
   groups.forEach(g=>{
     if(qName && !g.name.toLowerCase().includes(qName)) return;
     const matches=payments.filter(p=>{
-      const sameName=String(p.name||'').toLowerCase()===g.name.toLowerCase();
-      const sameCategory=String(p.labor||'').toLowerCase()===String(g.category||'').toLowerCase();
+      const sameName=String(p.name||'').trim().toLowerCase()===g.name.trim().toLowerCase();
       const sameOrder=g.orderIds.size && g.orderIds.has(p.orderId);
-      return sameOrder || (sameName && (sameCategory || !g.category));
+      // नाव आणि निवडलेला Invoice जुळल्यास category text वेगळे असले तरी payment मोजा.
+      return sameOrder || sameName;
     });
     const contactValue = g.contact || (matches.find(p=>p.contact)?.contact || '');
     if(qContact && !String(contactValue).toLowerCase().includes(qContact)) return;
     g.contact = contactValue;
-    const manualPaid=matches.reduce((sum,p)=>sum+(Number(p.amount)||0),0);
-    const attendancePaid = g.partyType === 'Labor' ? (g.laborAttendance||[]).reduce((sum,d)=>sum+(Number(d.advance)||0),0) : 0;
-    const paid = manualPaid + attendancePaid;
+    // Cut-off नंतरच्या actual paymentsच जोडायच्या; जुन्या Expenses रकमा वरूनच Paid आहेत.
+    const manualPaid=matches.filter(p=>isAfterPaidCutoff(p.date)).reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+    const attendancePaid = g.partyType === 'Labor' ? (g.laborAttendance||[]).filter(d=>isAfterPaidCutoff(d.date)).reduce((sum,d)=>sum+(Number(d.advance)||0),0) : 0;
+    const paid = Math.min(Number(g.bill)||0, (Number(g.legacyExpensePaid)||0) + manualPaid + attendancePaid);
     const balance=Math.max(0,g.bill-paid);
+    // Balance Report / PDF मध्ये सर्व नोंदी दाखवायच्या: पूर्ण Paid असल्यास Balance ₹0.00.
+    // Home Quick View चा स्वतंत्र नियम कायम: फक्त बाकी Balance असलेल्या नोंदी दाखवायच्या.
     rows.push({g, matches, paid, balance, attendancePaid});
   });
-  if(!rows.length){box.innerHTML='<p class="text-sm text-gray-500">No matching Merchant / Contractor / Labor records.</p>';return;}
+  if(!rows.length){box.innerHTML='<p class="text-sm text-gray-500">या Invoice मध्ये शोधाशी जुळणारी नोंद उपलब्ध नाही.</p>';return;}
   box.innerHTML=rows.map(({g,matches,paid,balance})=>{
     const manualHistory=matches.map(p=>({date:p.date, amount:Number(p.amount)||0, label:p.note||'Payment', mode:p.bank||'Cash'}));
     const attendanceHistory = g.partyType === 'Labor' ? (g.laborAttendance||[]).filter(d=>(Number(d.advance)||0)>0 || (Number(d.transport)||0)>0).map(d=>({date:d.date, amount:Number(d.advance)||0, label:`Labor Attendance${d.status ? ' ('+d.status+')' : ''}${Number(d.transport)>0 ? ' | Transport ₹'+money(d.transport) : ''}`, mode:'Attendance'})) : [];
@@ -10091,16 +10361,17 @@ function loadExpenseBillForPayment(encodedData) {
     invoiceSelect.value = item.invoice;
     handleInvoiceSelectInPaid(item.invoice);
   }
-  // ही Expense नोंद स्वतंत्र Paid Payment म्हणून सेव्ह होईल; Expenses मध्ये कोणताही बदल होत नाही.
+  // मागील Paid Payment ची Date, Amount, Bank आणि Note फॉर्ममध्ये दाखवा.
+  // जुन्या नोंदी read-only राहतील; नवीन Payment साठी शेवटची रिकामी row वापरा.
   if (el('pp-order-id')) el('pp-order-id').value = '';
   el('pp-name').value = item.name;
   el('pp-contact').value = item.contact || '';
   el('pp-labor').value = item.category || 'Other';
   el('pp-party-type').value = item.partyType || 'Other';
-  el('pp-rows').innerHTML = '';
-  addPaidRow({date:new Date().toISOString().slice(0,10), amount:'', note:'Payment'});
-  const firstRow = document.querySelector('#pp-rows .pp-row');
-  if (firstRow) firstRow.querySelector('.pp-amount')?.focus();
+  loadPaidPaymentHistoryIntoForm(item.invoice, item.name);
+  const rows = el('pp-rows');
+  const newRow = rows?.lastElementChild;
+  if (newRow && newRow.dataset.savedHistory !== 'true') newRow.querySelector('.pp-amount')?.focus();
   window.scrollTo({top:0, behavior:'smooth'});
 }
 
@@ -10149,33 +10420,42 @@ function exportVendorPaymentReportPDF() {
 
 function deletePaidPayment(key) {
     if (!confirm("Are you sure you want to delete ALL paid payment records for this group?")) return;
-    
+
+    const beforeCount = (DATA.paidPayments || []).length;
+    const norm = v => String(v == null ? '' : v).trim();
+    let invNo = '', orderId = '', name = '', labor = '';
+
     if (key.includes('^N/A^')) {
-        // 💡 दुरुस्ती: मॅन्युअल एंट्री Key Parsing आणि Deletion
-        // Key Format: InvNo^N/A^Name^Labor
+        // Manual / non-order group: match the same fallback values used by the history display.
         const parts = key.split('^');
-        const invNo = parts[0];
-        const name = parts[2];
-        const labor = parts[3];
-
-        DATA.paidPayments = DATA.paidPayments.filter(pp => !(
-            pp.invoiceNo === invNo && 
-            (!pp.orderId || pp.orderId === 'N/A' || pp.orderId === '') && 
-            pp.name === name && 
-            pp.labor === labor
-        ));
-
+        invNo = norm(parts[0]);
+        name = norm(parts[2]);
+        labor = norm(parts.slice(3).join('^')) || 'N/A';
+        DATA.paidPayments = (DATA.paidPayments || []).filter(pp => {
+            const ppInv = norm(pp.invoiceNo) || 'N/A';
+            const ppOrder = norm(pp.orderId) || 'N/A';
+            const ppLabor = norm(pp.labor) || 'N/A';
+            return !(ppInv === invNo && ppOrder === 'N/A' && norm(pp.name) === name && ppLabor === labor);
+        });
     } else {
-        // Standard Deletion
-        const [invNo, orderId] = key.split('_');
-        DATA.paidPayments = DATA.paidPayments.filter(pp => !(pp.invoiceNo === invNo && pp.orderId === orderId));
+        // Order-linked group.
+        const splitAt = key.indexOf('_');
+        invNo = splitAt >= 0 ? key.slice(0, splitAt) : key;
+        orderId = splitAt >= 0 ? key.slice(splitAt + 1) : '';
+        DATA.paidPayments = (DATA.paidPayments || []).filter(pp =>
+            !(norm(pp.invoiceNo) === invNo && norm(pp.orderId) === orderId)
+        );
     }
-    
-    saveData();
-    alert(`All paid payments for ${key} deleted.`);
-    renderPaidPayments(); 
-}
 
+    const deletedCount = beforeCount - (DATA.paidPayments || []).length;
+    if (deletedCount === 0) {
+        alert('या Group साठी matching Paid Payment records सापडल्या नाहीत. Data delete केलेला नाही.');
+        return;
+    }
+    saveData();
+    renderPaidPayments();
+    alert(`${deletedCount} paid payment record(s) deleted successfully.`);
+}
 
 // ✅ Corrected Share Function (same message format, group-wise sharing)
 function sharePaidPayment(key) {
@@ -12728,24 +13008,20 @@ let categoryChart;
 function updateHomeDashboard(invoiceId) {
   const allInvoices = !invoiceId || invoiceId === 'ALL';
   const categoryTotals = {};
-  let total = 0;
   let itemCount = 0;
 
-  const addCategoryAmount = (category, amount) => {
-    const value = Number(amount) || 0;
-    if (value <= 0) return;
-    const label = String(category || 'Other').trim() || 'Other';
-    categoryTotals[label] = (categoryTotals[label] || 0) + value;
-    total += value;
-    itemCount++;
-  };
+  // Use the exact same source as the Home screen summary: DATA.expenses.
+  // Do not add Labor Attendance totals or untransferred Orders here, because
+  // that would count amounts a second time and make this report disagree
+  // with Expenses/Order and Paid Payment on the Home screen.
+  const invoiceExpenses = (DATA.expenses || []).filter(exp =>
+    allInvoices || recordMatchesInvoice(exp, invoiceId)
+  );
+  const total = getExpenseTotal(invoiceExpenses);
 
-  // 1) Manual Expenses (including expenses entered through the quick/manual form).
-  // Aggregate by invoice first so legacy duplicate rows are normalized and not counted twice.
-  const expenseInvoiceNos = [...new Set((DATA.expenses || [])
+  const expenseInvoiceNos = [...new Set(invoiceExpenses
     .map(e => String(e.invoiceNo || '').trim()).filter(Boolean))];
   expenseInvoiceNos.forEach(invNo => {
-    if (!allInvoices && !recordMatchesInvoice({invoiceNo: invNo}, invoiceId)) return;
     const rec = getInvoiceExpenseAggregate(invNo);
     if (!rec) return;
     const names = String(rec.name || '').split(',').map(x => x.trim());
@@ -12755,34 +13031,13 @@ function updateHomeDashboard(invoiceId) {
     names.forEach((name, i) => {
       if (!name) return;
       const amount = (parseFloat(qtys[i]) || 0) * (parseFloat(rates[i]) || 0);
-      addCategoryAmount(cats[i] || 'Other', amount);
+      const label = cats[i] || 'Other';
+      if (amount > 0) categoryTotals[label] = (categoryTotals[label] || 0) + amount;
+      itemCount++;
     });
   });
 
-  // 2) Labor Attendance is stored separately from DATA.expenses.
-  // Include it in the chart unless it has already been explicitly entered as an expense.
-  (DATA.labor || []).forEach(lab => {
-    const invNo = lab.invno || lab.invoiceNo || lab.invoiceId || '';
-    if (!allInvoices && !recordMatchesInvoice({invoiceNo: invNo}, invoiceId)) return;
-    const amount = parseFloat(lab.totalPay) ||
-      ((parseFloat(lab.rate) || 0) * (parseFloat(lab.totalDays) || 0));
-    addCategoryAmount(lab.category || 'Labor', amount);
-  });
-
-  // 3) Orders not yet transferred to Expenses.
-  // Transferred orders are already included in DATA.expenses, so skip them to avoid double counting.
-  (DATA.orders || []).forEach(order => {
-    const invNo = order.invoiceId || order.invoiceNo || '';
-    if (!allInvoices && !recordMatchesInvoice({invoiceNo: invNo}, invoiceId)) return;
-    if (order.expenseTransferred) return;
-    (order.items || []).forEach(item => {
-      const amount = parseFloat(item.amount) ||
-        ((parseFloat(item.qty) || 0) * (parseFloat(item.rate) || 0));
-      addCategoryAmount(item.category || 'Order Material', amount);
-    });
-  });
-
-  // Invoice amount (or total invoice amount in All view).
+  // Invoice amount uses the same invoice aliases as the Home summary.
   let invoices = DATA.invoices || [];
   if (!allInvoices) {
     const aliases = getInvoiceAliases(invoiceId);
@@ -13375,20 +13630,20 @@ document.addEventListener('DOMContentLoaded',()=>{
     try { localStorage.setItem(VE_SYNC_BASELINE_KEY, value == null ? '__VE_NO_CLOUD_DOC__' : value); } catch(e) {}
   }
   function setSyncBadge(state, titleText) {
-    let badge = document.getElementById('ve-sync-status-badge');
-    if (!badge) {
-      badge = document.createElement('button');
-      badge.id = 've-sync-status-badge';
-      badge.type = 'button';
-      badge.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483000;border:0;border-radius:20px;padding:6px 11px;font:700 11px Arial,sans-serif;letter-spacing:.4px;box-shadow:0 2px 8px #0003;cursor:pointer';
-      badge.onclick = () => window.veManualSync && window.veManualSync();
-      document.body.appendChild(badge);
-    }
-    badge.textContent = state;
-    badge.title = titleText || 'Click to Sync';
-    badge.style.background = state === 'ONLINE' ? '#dcfce7' : state === 'SYNCING' ? '#dbeafe' : '#ffedd5';
-    badge.style.color = state === 'ONLINE' ? '#166534' : state === 'SYNCING' ? '#1d4ed8' : '#9a3412';
+    const host = document.querySelector('.home-live-badge');
+    if (!host) return;
+    const offline = !navigator.onLine || state === 'OFFLINE';
+    const conflict = !offline && (state === 'SYNC' || state === 'CONFLICT' || !!window.__veLocalUnsynced);
+    const active = offline ? 'OFFLINE' : conflict ? 'CONFLICT' : 'ONLINE';
+    const color = active === 'OFFLINE' ? '#fb7185' : active === 'CONFLICT' ? '#f59e0b' : '#22c55e';
+    host.innerHTML = `<span style="display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:${color};box-shadow:0 0 8px ${color}"></span>${active}`;
+    host.title = titleText || (active === 'ONLINE' ? 'Cloud Sync तपासण्यासाठी क्लिक करा.' : active === 'OFFLINE' ? 'Internet उपलब्ध नाही. पुन्हा तपासण्यासाठी क्लिक करा.' : 'काही नोंदी Sync बाकी आहेत किंवा Conflict आहे. तपासण्यासाठी क्लिक करा.');
+    host.setAttribute('aria-label', active + ' - Click to check sync');
+    host.onclick = () => { if (typeof window.veManualSync === 'function') window.veManualSync(); };
   }
+  window.addEventListener('online', () => setSyncBadge(window.__veLocalUnsynced ? 'SYNC' : 'ONLINE'));
+  window.addEventListener('offline', () => setSyncBadge('OFFLINE'));
+
   function downloadLocalBackup() {
     try {
       const blob = new Blob([JSON.stringify(DATA, null, 2)], {type:'application/json'});
@@ -13425,6 +13680,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     firestoreWriteQueue = write.catch(err => {
       window.__veLocalUnsynced = true;
       window.__veLastCloudSaveError = err;
+      try { localStorage.setItem(VE_SYNC_PENDING_KEY, '1'); } catch(e) {}
+      setSyncBadge(navigator.onLine ? 'SYNC' : 'OFFLINE', 'Local नोंदी Internet आल्यावर Sync होतील.');
       console.error("❌ Firestore save error:", err);
     });
     return write.finally(() => {
@@ -13462,6 +13719,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     DATA.estimates = DATA.estimates || [];
     DATA.labor = DATA.labor || [];
     normalizeExpenseBankData();
+    const laborExpensesChanged = syncLaborAttendanceExpenses();
+    if (laborExpensesChanged) window.__veLocalUnsynced = true;
     const json = JSON.stringify(DATA);
     if (json === lastRemoteDataJson) return;
     lastRemoteDataJson = json;
@@ -13469,8 +13728,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     localStorage.setItem(KEY, json);
     renderAll();
     console.log("🔄 Firestore data synced from", source || "cloud");
-    if (window.__veLocalUnsynced && recoveredMeasurements.length) {
-      saveToFirestore().catch(err => console.error("Recovered Measurement cloud sync failed:", err));
+    if (window.__veLocalUnsynced && (recoveredMeasurements.length || laborExpensesChanged)) {
+      saveToFirestore().catch(err => console.error("Recovered local data cloud sync failed:", err));
     }
   }
 
@@ -13706,9 +13965,54 @@ document.addEventListener('DOMContentLoaded',()=>{
       }
     }
   });
+  // Reconnect sync: upload local pending data only when the cloud still
+  // matches this device's last known baseline. If both devices changed,
+  // preserve local data and leave the existing manual conflict resolver available.
+  window.veAutoReconnectSync = async function(){
+    if (!navigator.onLine || !window.__veAuthReady || !auth.currentUser) return false;
+    try {
+      await firestoreWriteQueue;
+      const pending = !!window.__veLocalUnsynced || localStorage.getItem(VE_SYNC_PENDING_KEY) === '1';
+      const cloudSnap = await getDoc(mainDataDoc);
+      const cloudJson = cloudSnap.exists() ? JSON.stringify(cloudSnap.data()) : '__VE_NO_CLOUD_DOC__';
+      const baseline = localStorage.getItem(VE_SYNC_BASELINE_KEY);
+      if (!pending) {
+        if (cloudSnap.exists()) applyRemoteFirestoreData(cloudSnap.data(), 'automatic reconnect');
+        setSyncBadge('ONLINE', 'Cloud आणि या डिव्हाइसचा डेटा Sync आहे.');
+        return true;
+      }
+      if (baseline !== null && baseline !== cloudJson) {
+        setSyncBadge('CONFLICT', 'दोन्ही डिव्हाइसवर बदल आहेत. डेटा सुरक्षित ठेवला आहे; Sync बॅजवर क्लिक करा.');
+        return false;
+      }
+      if (baseline === null && cloudSnap.exists()) {
+        setSyncBadge('CONFLICT', 'Cloud मधील डेटा बदललेला असू शकतो. सुरक्षिततेसाठी Manual Sync आवश्यक आहे.');
+        return false;
+      }
+      const localJson = JSON.stringify(DATA);
+      const bytes = new TextEncoder().encode(localJson).length;
+      if (bytes > 950000) throw new Error('डेटा Firestore च्या सुरक्षित 950 KB मर्यादेपेक्षा मोठा आहे.');
+      await setDoc(mainDataDoc, JSON.parse(localJson));
+      lastRemoteDataJson = localJson;
+      setSyncBaseline(localJson);
+      window.__veLocalUnsynced = false;
+      window.__veLastCloudSaveError = null;
+      localStorage.removeItem(VE_SYNC_PENDING_KEY);
+      setSyncBadge('ONLINE', 'Offline नोंदी आपोआप Cloud वर Sync झाल्या.');
+      return true;
+    } catch(err) {
+      window.__veLocalUnsynced = true;
+      try { localStorage.setItem(VE_SYNC_PENDING_KEY, '1'); } catch(e) {}
+      setSyncBadge('SYNC', 'Automatic Sync पूर्ण झाला नाही. बॅजवर क्लिक करून पुन्हा प्रयत्न करा.');
+      console.error('Automatic reconnect sync failed:', err);
+      return false;
+    }
+  };
+
   window.addEventListener('online', () => {
     window.__veOfflineMode = false;
-    setSyncBadge('SYNC', 'Internet परत आले. Sync तपासण्यासाठी या बॅजवर Click करा.');
+    setSyncBadge('SYNC', 'Internet परत आले. Offline नोंदींचा Sync सुरू आहे.');
+    setTimeout(() => window.veAutoReconnectSync && window.veAutoReconnectSync(), 800);
   });
   window.addEventListener('offline', () => setSyncBadge('OFFLINE', 'Internet नाही. Offline नोंदी या डिव्हाइसवर सेव्ह होतील.'));
   window.addEventListener('load', () => setSyncBadge(navigator.onLine ? 'ONLINE' : 'OFFLINE', 'Click करून Firebase Sync तपासा.'));
