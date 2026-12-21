@@ -7576,10 +7576,12 @@ async function exportFilteredExpensePDF() {
   }
 
   // 🔍 Find selected invoice expense record
-  const rec = (DATA.expenses || []).find(x => x.invoiceNo === invoiceNo);
-  if (!rec) {
-    return alert("No expense data found for selected invoice!");
-  }
+  const rec = getInvoiceExpenseAggregate(invoiceNo);
+
+if (!rec) {
+  return alert("No expense data found for selected invoice!");
+}
+ 
 
   // --- SPLIT MERGED DATA ---
   const dates = (rec.date || "").split(",").map(s => s.trim());
