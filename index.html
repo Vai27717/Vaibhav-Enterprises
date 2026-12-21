@@ -1223,8 +1223,8 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
 
 </div>
     <section id="home-paid-shortcuts" class="mt-3 mb-4 p-3 rounded-xl" style="background:#172437;border:1px solid #2b3b52">
-      <div class="font-bold mb-2">₹ Paid Payment – Quick View</div>
-      <div id="home-paid-shortcuts-list" class="space-y-2 text-sm"><span class="text-gray-400">Paid Payment नोंदी उपलब्ध नाहीत.</span></div>
+      <div class="font-bold mb-2">₹ Balance Payment – Quick View</div>
+      <div id="home-paid-shortcuts-list" class="space-y-2 text-sm"><span class="text-gray-400">Balance Payment नोंदी उपलब्ध नाहीत.</span></div>
     </section>
     
     <div id="current-filter-display" class="mb-6 text-lg font-semibold text-center py-2 rounded-lg bg-gray-700">
@@ -3229,9 +3229,37 @@ function renderHomePaidShortcuts() {
     return bill > 0 && paid >= bill - 0.009;
   };
   const list = [...grouped.values()].filter(g => !settled(g)).sort((a,b)=>b.lastDate.localeCompare(a.lastDate)).slice(0,6);
-  if (!list.length) { box.innerHTML = '<span class="text-gray-400">बाकी Paid Payment नोंदी उपलब्ध नाहीत.</span>'; return; }
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  box.innerHTML = list.map(g => `<button type="button" class="w-full text-left p-2 rounded-lg" style="background:#223247;border:1px solid #3b526b" onclick="openHomePaidEntry('${esc(g.invoice)}','${esc(g.name)}','${esc(g.partyType)}','${esc(g.contact)}')"><span class="font-semibold">${esc(g.name)}</span> <span class="text-gray-400">(${esc(g.partyType)})</span><span class="float-right font-bold text-green-300">₹${(g.balance ?? g.total).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><div class="text-xs text-gray-400 mt-1">Invoice: ${esc(g.invoice)} · ${g.count} payment(s) · Latest: ${esc(g.lastDate)} · Click to open Paid Payment</div></button>`).join('');
+  const paidHtml = list.map(g => `<button type="button" class="w-full text-left p-2 rounded-lg" style="background:#223247;border:1px solid #3b526b" onclick="openHomePaidEntry('${esc(g.invoice)}','${esc(g.name)}','${esc(g.partyType)}','${esc(g.contact)}')"><span class="font-semibold">${esc(g.name)}</span> <span class="text-gray-400">(${esc(g.partyType)})</span><span class="float-right font-bold text-green-300">₹${(g.balance ?? g.total).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><div class="text-xs text-gray-400 mt-1">Invoice: ${esc(g.invoice)} · ${g.count} payment(s) · Latest: ${esc(g.lastDate)} · Click to open Paid Payment</div></button>`).join('');
+
+  // Labor Attendance balances are shown as view-only shortcuts. A fully paid
+  // attendance record is omitted; clicking opens that exact saved attendance.
+  const laborRows = (DATA.labor || []).filter(l => {
+    const balance = Number(l.balance ?? ((Number(l.totalDays)||0) * (Number(l.rate)||0) - (Number(l.totalAdvance)||0)));
+    return balance > 0.009;
+  });
+  const laborHtml = laborRows.map(l => {
+    const invoice = String(l.invno || 'N/A');
+    const invoiceRecord = (DATA.invoices || []).find(inv => String(inv.id || inv.invoiceNo || '') === invoice);
+    const client = l.client || invoiceRecord?.client || '—';
+    const totalDays = Number(l.totalDays) || 0;
+    const totalAdvance = Number(l.totalAdvance) || 0;
+    const balance = Math.max(0, Number(l.balance ?? (totalDays * (Number(l.rate)||0) - totalAdvance)));
+    return `<button type="button" class="w-full text-left p-2 rounded-lg" style="background:#223247;border:1px solid #3b526b" onclick="openHomeLaborBalanceEntry('${esc(l.id)}')"><span class="font-semibold">${esc(l.name || 'Labor')}</span> <span class="text-gray-400">(Labor)</span><span class="float-right font-bold text-green-300">₹${balance.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><div class="text-xs text-gray-300 mt-1">Invoice: ${esc(invoice)} · ${esc(client)} · Category: ${esc(l.category || 'Labor')}</div><div class="text-xs text-gray-400 mt-1">Total Days: ${totalDays} · Total Advance: ₹${totalAdvance.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})} · Balance: ₹${balance.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})} · Click to open Labor Attendance</div></button>`;
+  }).join('');
+  box.innerHTML = paidHtml + laborHtml;
+  if (!paidHtml && !laborHtml) box.innerHTML = '<span class="text-gray-400">बाकी Balance Payment नोंदी उपलब्ध नाहीत.</span>';
+}
+
+function openHomeLaborBalanceEntry(id) {
+  const record = (DATA.labor || []).find(l => String(l.id) === String(id));
+  if (!record) { alert('Labor Attendance entry सापडली नाही.'); return; }
+  const filter = el('saved-labor-invoice-filter');
+  if (filter) {
+    filter.value = record.invno || 'ALL';
+    renderSavedLaborByInvoice();
+  }
+  loadLabor(record.id);
 }
 
 function loadPaidPaymentHistoryIntoForm(invoice, name) {
@@ -10942,20 +10970,52 @@ function renderDailyActivity(selectedDate) {
       if (amount <= 0) return;
       workExpenseRows.push({
         amount,
+        orderId: exp.orderId ? String(exp.orderId) : '',
         text: `${exp.invoiceNo || ''} | ${categories[i] || ''} | ${names[i] || ''} | ${expenseBankAt(exp, i)} | ${qty} ${units[i] || ''} × ${moneyText(rate)} = ${moneyText(amount)}`
       });
     });
   });
   const workExpenseTotal = workExpenseRows.reduce((sum, r) => sum + r.amount, 0);
 
-  // Payment Out total includes Paid Payments + Work Expenses + H. Expenses Debit.
+  // Order-linked merchant payments are shown for reference, but when the same
+  // order's item-wise Expenses are visible for this date, do not count the
+  // merchant payment again in Payment Out. The item-wise amounts are the total.
   const paid = (DATA.paidPayments || []).filter(p => normalizeActivityDate(p.date) === selectedDateKey);
-  const paidTotal = paid.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
+  const orderIdsWithVisibleExpenses = new Set(workExpenseRows.map(r => r.orderId).filter(Boolean));
+  const paidTotal = paid.reduce((sum, p) => {
+    const orderId = String(p.orderId || '').trim();
+    const alreadyCountedAsItems = orderId && orderId !== 'N/A' && orderIdsWithVisibleExpenses.has(orderId);
+    return sum + (alreadyCountedAsItems ? 0 : (parseFloat(p.amount) || 0));
+  }, 0);
+
+  // Display one Order/merchant payment line. Exact duplicate imported rows are
+  // ignored; separate genuine payment transactions are still added together.
+  const paidDisplayGroups = new Map();
+  const paidDuplicateKeys = new Set();
+  paid.forEach((p, index) => {
+    const orderId = String(p.orderId || '').trim();
+    if (orderId && orderId !== 'N/A') {
+      const invoice = String(p.invoiceNo || '');
+      const party = String(p.name || p.labor || '');
+      const duplicateKey = [invoice, orderId, party.toLowerCase(), normalizeActivityDate(p.date), Number(p.amount) || 0, String(p.note || ''), String(p.bank || '')].join('|');
+      if (paidDuplicateKeys.has(duplicateKey)) return;
+      paidDuplicateKeys.add(duplicateKey);
+      const groupKey = [invoice, orderId, party.toLowerCase()].join('|');
+      if (!paidDisplayGroups.has(groupKey)) paidDisplayGroups.set(groupKey, {invoice, orderId, party, amount:0, note:p.note || p.bank || 'Payment'});
+      paidDisplayGroups.get(groupKey).amount += Number(p.amount) || 0;
+    } else {
+      paidDisplayGroups.set('manual|' + index, {invoice:String(p.invoiceNo || ''), orderId:'', party:p.name || p.labor || '', amount:Number(p.amount) || 0, note:p.note || p.bank || 'Paid'});
+    }
+  });
+  const paidDisplayRows = [...paidDisplayGroups.values()].map(g =>
+    `${g.invoice}${g.orderId ? ' | ' + g.orderId : ''} | ${g.party} | ${g.note} | ${moneyText(g.amount)}`
+  );
+
   sections.push({
     title: 'Payment Out',
     total: paidTotal + workExpenseTotal + homeDebit,
     rows: [
-      ...paid.map(p => `${p.invoiceNo || ''} ${p.orderId && p.orderId !== 'N/A' ? '| ' + p.orderId : ''} | ${p.name || p.labor || ''} | ${p.note || p.bank || 'Paid'} | ${moneyText(p.amount)}`),
+      ...paidDisplayRows,
       ...workExpenseRows.map(r => r.text),
       ...homeCashRows.filter(isHomeDebit).map(r => `${r.bank || 'Cash'} | ${r.description || 'H. Expenses Debit'} | ${moneyText(r.amount)}`)
     ]
@@ -14291,53 +14351,73 @@ function getSavedContacts() {
   }
 }
 
+function normalizeContactPhone(tel) {
+  return String(tel || '').replace(/[^0-9+]/g, '').replace(/^\+91(?=\d{10}$)/, '').replace(/^91(?=\d{10}$)/, '');
+}
+function normalizeContactName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
 function saveContactToDB(name, tel) {
-  name = (name || '').trim();
-  tel = (tel || '').replace(/[\s\-\(\)]/g, '').trim();
-  if (!name && !tel) return;
-
-  let contacts = getSavedContacts();
-  // जर नंबर किंवा नाव आधीच असेल तर अपडेट करा, नाहीतर नवीन जोडा
-  const existingIndex = contacts.findIndex(c => (tel && c.tel === tel) || (name && c.name.toLowerCase() === name.toLowerCase()));
-  
-  if (existingIndex > -1) {
+  name = String(name || '').trim();
+  tel = String(tel || '').trim();
+  const phoneKey = normalizeContactPhone(tel);
+  const nameKey = normalizeContactName(name);
+  if (!nameKey && !phoneKey) return false;
+  const contacts = getSavedContacts();
+  // नंबर असल्यास duplicate फक्त normalized नंबरवर तपासा; वेगळे नंबर असलेली समान नावे स्वतंत्र राहतात.
+  const existingIndex = contacts.findIndex(c => {
+    const savedPhone = normalizeContactPhone(c.tel);
+    if (phoneKey && savedPhone) return phoneKey === savedPhone;
+    return !phoneKey && !savedPhone && !!nameKey && nameKey === normalizeContactName(c.name);
+  });
+  if (existingIndex >= 0) {
     if (name) contacts[existingIndex].name = name;
     if (tel) contacts[existingIndex].tel = tel;
   } else {
-    contacts.unshift({ name: name || 'Unknown', tel: tel });
+    contacts.unshift({ name: name || 'Unknown', tel });
   }
-
   localStorage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(contacts));
   refreshContactSuggestions();
+  return existingIndex < 0;
+}
+function downloadSavedContactsVCF() {
+  const contacts = getSavedContacts();
+  const escapeVCard = value => String(value || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
+  const vcf = contacts.filter(c => c.name || c.tel).map(c => [
+    'BEGIN:VCARD', 'VERSION:3.0', `FN:${escapeVCard(c.name || 'Unknown')}`,
+    c.tel ? `TEL;TYPE=CELL:${escapeVCard(c.tel)}` : '', 'END:VCARD'
+  ].filter(Boolean).join('\r\n')).join('\r\n') + (contacts.length ? '\r\n' : '');
+  const blob = new Blob([vcf], { type: 'text/vcard;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'Vaibhav_Enterprises_Contacts.vcf';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 /* ---------- 1A. मोबाईलमधून निवडलेले Contacts इम्पोर्ट करणे ---------- */
 async function syncMobileContacts() {
   if (!window.isSecureContext) {
-    alert('मोबाईल Contacts Sync करण्यासाठी App HTTPS लिंकवर उघडा (उदा. GitHub Pages / सुरक्षित वेबसाइट).');
-    return;
+    alert('मोबाईल Contacts Sync करण्यासाठी App HTTPS लिंकवर उघडा (उदा. GitHub Pages / सुरक्षित वेबसाइट).'); return;
   }
   if (!('contacts' in navigator) || typeof navigator.contacts.select !== 'function') {
-    alert('या Browser मध्ये Mobile Contacts Picker उपलब्ध नाही. Android Chrome मध्ये App उघडून पुन्हा प्रयत्न करा. पर्याय म्हणून Import .vcf File वापरू शकता.');
-    return;
+    alert('या Browser मध्ये Mobile Contacts Picker उपलब्ध नाही. Android Chrome मध्ये App उघडून पुन्हा प्रयत्न करा. पर्याय म्हणून Import .vcf File वापरू शकता.'); return;
   }
   try {
     const selected = await navigator.contacts.select(['name', 'tel'], { multiple: true });
     if (!selected || selected.length === 0) {
-      alert('कोणतेही Contacts निवडले नाहीत.');
-      return;
+      alert('Chrome/Samsung Contacts कडून निवडलेले Contacts मिळाले नाहीत. कृपया पुन्हा प्रयत्न करा किंवा Import .vcf File वापरा.'); return;
     }
-    let imported = 0;
+    let imported = 0, updated = 0;
     selected.forEach(contact => {
-      const name = Array.isArray(contact.name) ? (contact.name[0] || '') : (contact.name || '');
-      const tel = Array.isArray(contact.tel) ? (contact.tel[0] || '') : (contact.tel || '');
-      if (name || tel) {
-        saveContactToDB(name || 'Unknown', tel);
-        imported++;
-      }
+      const names = Array.isArray(contact.name) ? contact.name : [contact.name || ''];
+      const tels = Array.isArray(contact.tel) ? contact.tel : [contact.tel || ''];
+      const name = String(names.find(v => String(v || '').trim()) || '').trim();
+      const tel = String(tels.find(v => String(v || '').trim()) || '').trim();
+      if (name || tel) { if (saveContactToDB(name || 'Unknown', tel)) imported++; else updated++; }
     });
     renderContactList();
-    alert(`✅ ${imported} निवडलेले Mobile Contacts App मध्ये सेव्ह केले. (एकूण: ${getSavedContacts().length})`);
+    downloadSavedContactsVCF();
+    alert(`✅ Sync पूर्ण! नवीन Contacts: ${imported}, आधीचे अपडेट: ${updated}. एकूण Contacts: ${getSavedContacts().length}. VCF फाईल डाउनलोड झाली आहे.`);
   } catch (error) {
     if (error && error.name === 'AbortError') return;
     console.error('Mobile Contacts sync failed:', error);
