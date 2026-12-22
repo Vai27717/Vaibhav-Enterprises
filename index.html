@@ -9398,11 +9398,22 @@ function shareOrder(orderId) {
 
 
 function syncReceivedOrdersToExpensesCombined() {
+  // फक्त सध्या अस्तित्वात असलेल्या आणि Received असलेल्या Order मधूनच
+  // तयार झालेल्या Expenses ठेवायच्या. Order नसल्यास/Received नसल्यास
+  // जुनी auto-generated नोंदही काढायची; Manual Expenses सुरक्षित राहतील.
+  const eligibleOrderIds = new Set((DATA.orders || [])
+    .filter(order => String(order.status || '').trim().toLowerCase() === 'received' && order.invoiceId)
+    .map(order => String(order.id)));
+  DATA.expenses = (DATA.expenses || []).filter(expense => {
+    if (expense.source !== 'order') return true;
+    return eligibleOrderIds.has(String(expense.orderId));
+  });
+
   (DATA.orders || []).forEach(order => {
     const orderItems = order.items || [];
 
     // --- फक्त received असलेले orders sync कर ---
-    if (order.status === "received" && order.invoiceId) {
+    if (String(order.status || "").trim().toLowerCase() === "received" && order.invoiceId) {
       const invoiceNo = order.invoiceId;
 
       // 🔍 आधीपासून Expense entry आहे का ते बघा
