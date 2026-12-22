@@ -2426,7 +2426,7 @@ function saveData(){
       return true;
     }).catch(err => {
       window.__veLocalUnsynced = true;
-      try { localStorage.setItem(VE_SYNC_PENDING_KEY, '1'); } catch(e) {}
+      try { localStorage.setItem(VE_SHEETS_PENDING_KEY, '1'); } catch(e) {}
       setSyncBadge(navigator.onLine ? 'SYNC' : 'OFFLINE', 'Local नोंदी Sync होण्याची वाट पाहत आहेत.');
       window.__veLastCloudSaveError = err;
       console.error('Firestore save failed:', err);
@@ -13697,376 +13697,194 @@ document.addEventListener('DOMContentLoaded',()=>{
 
   const mainDataDoc = doc(db, DOC_PATH.collection, DOC_PATH.docId);
 
-  // Google Sheets backup mirror. Firestore remains the live app database.
+  // Google Sheets is the primary shared database for app records.
+  // Firebase Authentication remains the login gate. Agreement / Completion
+  // Drive-PDF code and the Estimate module are intentionally outside this block.
   const VE_SHEETS_BACKUP_URL = "https://script.google.com/macros/s/AKfycbx2NVv4lKLGLPo2A21O9_Td8IloHw3YpQ8KzgkfrACYuXIq5fM4PbKtBKNhcNKzyEBTkA/exec";
-  const VE_SHEETS_BACKUP_API_KEY = "VE_Enterprises_2026_Backup_7xK9mP42qR8";
-  let veSheetsBackupQueue = Promise.resolve();
+  // IMPORTANT: Set the same NEW private key in Code.gs and here. Do not reuse
+  // the previously exposed key.
+  const VE_SHEETS_BACKUP_API_KEY = "VE_Enterprises_2026_Backup_7xK9mP42qR9";
+  const VE_SHEETS_REVISION_KEY = "ve_sheets_revision_v1";
+  const VE_SHEETS_PENDING_KEY = "ve_sheets_pending_v1";
+  let veSheetsQueue = Promise.resolve();
+  let veSheetsRevision = Number(localStorage.getItem(VE_SHEETS_REVISION_KEY) || 0);
+  let veSheetsLastSnapshot = "";
 
-  // Manual recovery: restore a saved snapshot from Google Sheets without
-  // immediately writing it back to Firestore. JSONP avoids browser CORS blocks.
-  window.restoreGoogleSheetsBackup = function() {
-    if (!confirm("Google Sheets मधील Backup App मध्ये आणायचा आहे का? सध्याच्या App मधील डेटा बदलला जाईल. आधी Export Backup घ्या.")) return;
-    if (window.__veSheetsRestoreBusy) return;
-    window.__veSheetsRestoreBusy = true;
-    const callbackName = "__veSheetsBackupCallback_" + Date.now();
-    const script = document.createElement("script");
-    let finished = false;
-    const cleanup = () => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      try { delete window[callbackName]; } catch(e) { window[callbackName] = undefined; }
-      script.remove();
-      window.__veSheetsRestoreBusy = false;
-    };
-    const timer = setTimeout(() => {
-      cleanup();
-      alert("Google Sheets Backup मिळाला नाही. Apps Script मध्ये JSONP callback support जोडून Web App पुन्हा Deploy करा.");
-    }, 25000);
-    window[callbackName] = (result) => {
-      if (finished) return;
-      cleanup();
-      try {
-        if (!result || result.status === "error") throw new Error(result?.message || "Backup वाचता आला नाही.");
-        const restored = result.data && typeof result.data === "object" ? result.data : result;
-        if (!restored || typeof restored !== "object" || !Array.isArray(restored.estimates) && !Array.isArray(restored.expenses) && !Array.isArray(restored.invoices)) {
-          throw new Error("Google Sheets मधील Backup format योग्य नाही.");
-        }
-        const loanRows = Array.isArray(restored.loans) ? restored.loans : [];
-        const loanData = {
-          loans: loanRows.filter(x => x && x.recordType === "Loan").map(({recordType, ...x}) => x),
-          repayments: loanRows.filter(x => x && x.recordType === "Repayment").map(({recordType, ...x}) => x)
-        };
-        const loanOptions = Array.isArray(restored.loanOptions) ? restored.loanOptions : ["PL", "Credit Card", "HL"];
-        const cleanData = {...restored};
-        delete cleanData.loanOptions;
-        cleanData.loans = Array.isArray(cleanData.loans) ? cleanData.loans.filter(x => !x || !x.recordType) : [];
-        DATA = {...DATA, ...cleanData};
-        ["estimates","invoices","expenses","measurements","daily","labor","payments","orders","paidPayments","categories","materials"].forEach(k => {
-          if (!Array.isArray(DATA[k])) DATA[k] = [];
-        });
-        localStorage.setItem(KEY, JSON.stringify(DATA));
-        localStorage.setItem("VE_INDEPENDENT_LOAN_DATA_V1", JSON.stringify(loanData));
-        localStorage.setItem("VE_INDEPENDENT_LOAN_OPTIONS_V1", JSON.stringify(loanOptions));
-        renderAll();
-        if (typeof window.renderLoanPage === "function") window.renderLoanPage();
-
-        // Manual recovery: after loading the Sheets snapshot locally, write it back
-        // to both Firestore documents. Keep the two results separate for clear reporting.
-        Promise.allSettled([
-          typeof window.saveToFirestore === "function"
-            ? window.saveToFirestore()
-            : Promise.reject(new Error("Main Firestore save function अजून उपलब्ध नाही.")),
-          typeof window.veLoanCloudSave === "function"
-            ? window.veLoanCloudSave({...loanData, options: loanOptions})
-            : Promise.reject(new Error("Loan Firestore save function अजून उपलब्ध नाही."))
-        ]).then(results => {
-          const mainOk = results[0].status === "fulfilled" && results[0].value !== false;
-          const loanOk = results[1].status === "fulfilled";
-          if (mainOk && loanOk) {
-            alert("Google Sheets Backup App मध्ये Restore झाला आणि Main + Loan डेटा Firestore मध्ये Save झाला.");
-          } else {
-            const messages = results.map((r, i) => r.status === "rejected"
-              ? (i === 0 ? "Main Firestore: " : "Loan Firestore: ") + (r.reason?.message || r.reason)
-              : (i === 0 && r.value === false ? "Main Firestore Save अयशस्वी." : "")).filter(Boolean);
-            alert("Google Sheets मधील डेटा App मध्ये Restore झाला; पण Firestore Sync पूर्ण झाला नाही.\n" + messages.join("\n") + "\nInternet / Sign In तपासून पुन्हा प्रयत्न करा.");
-          }
-        });
-      } catch(err) {
-        console.error("Google Sheets restore failed:", err);
-        alert("Backup Restore झाले नाही: " + (err.message || err));
-      }
-    };
-    const url = VE_SHEETS_BACKUP_URL + "?action=load&apiKey=" + encodeURIComponent(VE_SHEETS_BACKUP_API_KEY) + "&callback=" + encodeURIComponent(callbackName) + "&_=" + Date.now();
-    script.src = url;
-    script.onerror = () => { cleanup(); alert("Google Sheets शी संपर्क झाला नाही. Apps Script Web App Deploy तपासा."); };
-    document.head.appendChild(script);
-  };
+  function veSheetsJsonp_(params) {
+    return new Promise((resolve, reject) => {
+      const callback = "__veSheetsJsonp_" + Date.now() + "_" + Math.floor(Math.random()*100000);
+      const query = new URLSearchParams({...params, callback, _:String(Date.now())});
+      const script = document.createElement("script");
+      let done = false;
+      const cleanup = () => { if(done) return; done=true; clearTimeout(timer); try{delete window[callback];}catch(e){window[callback]=undefined;} script.remove(); };
+      const timer = setTimeout(()=>{cleanup();reject(new Error("Google Sheets कडून उत्तर मिळाले नाही. Web App deployment तपासा."));},25000);
+      window[callback] = result => { cleanup(); resolve(result); };
+      script.onerror = ()=>{cleanup();reject(new Error("Google Sheets API उघडता आले नाही."));};
+      script.src = VE_SHEETS_BACKUP_URL + "?" + query.toString();
+      document.head.appendChild(script);
+    });
+  }
+  async function veSheetsLoadSnapshot_() {
+    const result = await veSheetsJsonp_({action:"load",apiKey:VE_SHEETS_BACKUP_API_KEY});
+    if(!result || result.status !== "success" || !result.data) throw new Error(result?.message || "Google Sheets डेटा Load झाला नाही.");
+    return result;
+  }
   function getIndependentLoanBackup_() {
-    let loanData = {loans:[], repayments:[]};
-    let loanOptions = ["PL", "Credit Card", "HL"];
-    try { loanData = JSON.parse(localStorage.getItem("VE_INDEPENDENT_LOAN_DATA_V1") || "{\"loans\":[],\"repayments\":[]}") || loanData; } catch(e) {}
-    try { loanOptions = JSON.parse(localStorage.getItem("VE_INDEPENDENT_LOAN_OPTIONS_V1") || "null") || loanOptions; } catch(e) {}
-    const loanRows = [
-      ...(Array.isArray(loanData.loans) ? loanData.loans.map(x => ({recordType:"Loan", ...x})) : []),
-      ...(Array.isArray(loanData.repayments) ? loanData.repayments.map(x => ({recordType:"Repayment", ...x})) : [])
-    ];
-    return {loanRows, loanOptions};
+    let loanData={loans:[],repayments:[]}, loanOptions=["PL","Credit Card","HL"];
+    try{loanData=JSON.parse(localStorage.getItem("VE_INDEPENDENT_LOAN_DATA_V1")||"{\"loans\":[],\"repayments\":[]}")||loanData;}catch(e){}
+    try{loanOptions=JSON.parse(localStorage.getItem("VE_INDEPENDENT_LOAN_OPTIONS_V1")||"null")||loanOptions;}catch(e){}
+    const loanRows=[...(Array.isArray(loanData.loans)?loanData.loans.map(x=>({recordType:"Loan",...x})):[]),...(Array.isArray(loanData.repayments)?loanData.repayments.map(x=>({recordType:"Repayment",...x})):[])];
+    return {loanRows,loanOptions,loanData};
   }
-  function queueVeSheetsBackup_(reason) {
-    if (!navigator.onLine) return Promise.resolve(false);
-    const job = veSheetsBackupQueue.then(async () => {
-      const payload = JSON.parse(JSON.stringify(DATA || {}));
-      const loanBackup = getIndependentLoanBackup_();
-      payload.loans = loanBackup.loanRows;
-      payload.loanOptions = loanBackup.loanOptions;
-      const recordKeys = ["estimates","invoices","expenses","measurements","daily","labor","payments","orders","paidPayments","materials","loans"];
-      const hasAppRows = recordKeys.some(k => Array.isArray(payload[k]) && payload[k].length);
-      if (!hasAppRows) return false; // Never clear a populated Sheet with an empty first-run snapshot.
-      await fetch(VE_SHEETS_BACKUP_URL, {
-        method: "POST", mode: "no-cors", redirect: "follow",
-        headers: {"Content-Type":"text/plain;charset=utf-8"},
-        body: JSON.stringify({apiKey: VE_SHEETS_BACKUP_API_KEY, action:"save", data:payload})
-      });
-      console.info("Google Sheets backup request sent:", reason || "app sync");
-      return true;
-    });
-    veSheetsBackupQueue = job.catch(err => { console.error("Google Sheets backup failed:", err); return false; });
-    return job.catch(err => { console.error("Google Sheets backup failed:", err); return false; });
+  function veApplySheetsData_(raw, source) {
+    const restored={...(raw||{})};
+    const loanRows=Array.isArray(restored.loans)?restored.loans:[];
+    const loanData={
+      loans:loanRows.filter(x=>x&&x.recordType==="Loan").map(({recordType,...x})=>x),
+      repayments:loanRows.filter(x=>x&&x.recordType==="Repayment").map(({recordType,...x})=>x)
+    };
+    const loanOptions=Array.isArray(restored.loanOptions)?restored.loanOptions:["PL","Credit Card","HL"];
+    delete restored.loanOptions;
+    restored.loans=Array.isArray(restored.loans)?restored.loans.filter(x=>!x||!x.recordType):[];
+    DATA={...DATA,...restored};
+    ["estimates","invoices","expenses","measurements","daily","labor","payments","orders","paidPayments","categories","materials"].forEach(k=>{if(!Array.isArray(DATA[k]))DATA[k]=[];});
+    localStorage.setItem(KEY,JSON.stringify(DATA));
+    localStorage.setItem("VE_INDEPENDENT_LOAN_DATA_V1",JSON.stringify(loanData));
+    localStorage.setItem("VE_INDEPENDENT_LOAN_OPTIONS_V1",JSON.stringify(loanOptions));
+    if(typeof renderAll==="function")renderAll();
+    window.dispatchEvent(new CustomEvent("ve-loan-cloud-data",{detail:{...loanData,options:loanOptions}}));
+    veSheetsLastSnapshot=JSON.stringify(raw||{});
+    if(typeof source==="string")console.info("Google Sheets data loaded:",source);
   }
-  // Expose a controlled fallback for saveData() when Firestore is unavailable.
-  window.veQueueSheetsBackup = reason => queueVeSheetsBackup_(reason || "manual fallback");
-
-  let firestoreSaveCount = 0;
-  let realtimeUnsubscribe = null;
-  let lastRemoteDataJson = "";
-  let firestoreWriteQueue = Promise.resolve();
-  const VE_SYNC_BASELINE_KEY = 've_firestore_last_known_baseline_v1';
-  const VE_SYNC_PENDING_KEY = 've_firestore_pending_local_v1';
-  function setSyncBaseline(value) {
-    try { localStorage.setItem(VE_SYNC_BASELINE_KEY, value == null ? '__VE_NO_CLOUD_DOC__' : value); } catch(e) {}
+  function veSheetsPayload_(){
+    const payload=JSON.parse(JSON.stringify(DATA||{}));
+    const loan=getIndependentLoanBackup_();
+    payload.loans=loan.loanRows;
+    payload.loanOptions=loan.loanOptions;
+    return payload;
   }
-  function setSyncBadge(state, titleText) {
-    const host = document.querySelector('.home-live-badge');
-    if (!host) return;
-    const offline = !navigator.onLine || state === 'OFFLINE';
-    const conflict = !offline && (state === 'SYNC' || state === 'CONFLICT' || !!window.__veLocalUnsynced);
-    const active = offline ? 'OFFLINE' : conflict ? 'CONFLICT' : 'ONLINE';
-    const color = active === 'OFFLINE' ? '#fb7185' : active === 'CONFLICT' ? '#f59e0b' : '#22c55e';
-    host.innerHTML = `<span style="display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:${color};box-shadow:0 0 8px ${color}"></span>${active}`;
-    host.title = titleText || (active === 'ONLINE' ? 'Cloud Sync तपासण्यासाठी क्लिक करा.' : active === 'OFFLINE' ? 'Internet उपलब्ध नाही. पुन्हा तपासण्यासाठी क्लिक करा.' : 'काही नोंदी Sync बाकी आहेत किंवा Conflict आहे. तपासण्यासाठी क्लिक करा.');
-    host.setAttribute('aria-label', active + ' - Click to check sync');
-    host.onclick = () => { if (typeof window.veManualSync === 'function') window.veManualSync(); };
-  }
-  window.addEventListener('online', () => setSyncBadge(window.__veLocalUnsynced ? 'SYNC' : 'ONLINE'));
-  window.addEventListener('offline', () => setSyncBadge('OFFLINE'));
-
-  function downloadLocalBackup() {
-    try {
-      const blob = new Blob([JSON.stringify(DATA, null, 2)], {type:'application/json'});
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href=url; a.download='Vaibhav_Enterprises_Offline_Backup_'+new Date().toISOString().slice(0,10)+'.json';
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1500);
-    } catch(e) { console.error('Backup export failed',e); }
-  }
-
-  // Serialize cloud writes. Each queued write captures the latest DATA only
-  // when it reaches the front of the queue, preventing an older write from
-  // finishing after and overwriting a newer edit from this device.
-  function saveToFirestore() {
-    firestoreSaveCount++;
-    const write = firestoreWriteQueue.then(async () => {
-      const payload = JSON.parse(JSON.stringify(DATA));
-      const json = JSON.stringify(payload);
-      const bytes = new TextEncoder().encode(json).length;
-      // Firestore document hard limit is 1 MiB; fail clearly instead of
-      // silently leaving mobile/desktop with different local copies.
-      if (bytes > 950000) {
-        throw new Error(`Firestore मधील मुख्य Data ${Math.round(bytes/1024)} KB झाला आहे. एका Document ची मर्यादा जवळ आली आहे; Cloud Save थांबवला. जुना Data सुरक्षित आहे.`);
-      }
-      await setDoc(mainDataDoc, payload);
-      lastRemoteDataJson = json;
-      setSyncBaseline(json);
-      localStorage.removeItem(VE_SYNC_PENDING_KEY);
-      window.__veLocalUnsynced = false;
-      setSyncBadge('ONLINE', 'Cloud Sync पूर्ण झाले. Click करून पुन्हा तपासा.');
-      window.__veLastCloudSaveError = null;
-      console.log(`✅ Firestore save success (${bytes} bytes)`);
-      queueVeSheetsBackup_("main Firestore save");
-      return true;
-    });
-    firestoreWriteQueue = write.catch(err => {
-      window.__veLocalUnsynced = true;
-      window.__veLastCloudSaveError = err;
-      try { localStorage.setItem(VE_SYNC_PENDING_KEY, '1'); } catch(e) {}
-      setSyncBadge(navigator.onLine ? 'SYNC' : 'OFFLINE', 'Local नोंदी Internet आल्यावर Sync होतील.');
-      console.error("❌ Firestore save error:", err);
-    });
-    return write.finally(() => {
-      firestoreSaveCount = Math.max(0, firestoreSaveCount - 1);
-    });
-  }
-
-  function applyRemoteFirestoreData(remote, source) {
-    if (!remote || typeof remote !== "object") return;
-    // Do not replace a locally edited copy while its cloud write is pending/failed.
-    if (window.__veLocalUnsynced) {
-      console.warn("Skipped remote snapshot because this device has unsynced local edits.");
-      return;
-    }
-    // Recover locally saved Measurement entries that never reached Firestore.
-    // Keep cloud records authoritative when the same ID already exists.
-    const localMeasurements = Array.isArray(DATA?.measurements) ? DATA.measurements : [];
-    const remoteCopy = JSON.parse(JSON.stringify(remote));
-    const remoteMeasurements = Array.isArray(remoteCopy.measurements) ? remoteCopy.measurements : [];
-    const remoteMeasurementIds = new Set(remoteMeasurements.map(x => String(x.id)));
-    const recoveredMeasurements = localMeasurements.filter(x => x && x.id && !remoteMeasurementIds.has(String(x.id)));
-    if (recoveredMeasurements.length) {
-      remoteCopy.measurements = remoteMeasurements.concat(recoveredMeasurements);
-      window.__veLocalUnsynced = true;
-      console.warn(`Recovered ${recoveredMeasurements.length} local-only Measurement record(s).`);
-    }
-    remote = remoteCopy;
-    DATA = remote;
-    DATA.expenses = DATA.expenses || [];
-    DATA.homeExpenses = DATA.homeExpenses || [];
-    DATA.homeMaterials = DATA.homeMaterials || [];
-    DATA.paidPayments = DATA.paidPayments || [];
-    DATA.orders = DATA.orders || [];
-    DATA.invoices = DATA.invoices || [];
-    DATA.estimates = DATA.estimates || [];
-    DATA.labor = DATA.labor || [];
-    normalizeExpenseBankData();
-    const laborExpensesChanged = syncLaborAttendanceExpenses();
-    if (laborExpensesChanged) window.__veLocalUnsynced = true;
-    const json = JSON.stringify(DATA);
-    if (json === lastRemoteDataJson) return;
-    lastRemoteDataJson = json;
-    setSyncBaseline(json);
-    localStorage.setItem(KEY, json);
-    renderAll();
-    console.log("🔄 Firestore data synced from", source || "cloud");
-    if (window.__veLocalUnsynced && (recoveredMeasurements.length || laborExpensesChanged)) {
-      saveToFirestore().catch(err => console.error("Recovered local data cloud sync failed:", err));
-    }
-  }
-
-  // Load data from Firestore into local DATA/localStorage.
-  async function loadFromFirestore() {
-    try {
-      const snap = await getDoc(mainDataDoc);
-      const hasCloudData = snap.exists();
-      if (hasCloudData) {
-        setSyncBaseline(JSON.stringify(snap.data()));
-        applyRemoteFirestoreData(snap.data(), "initial load");
-        console.log("✅ Firestore data loaded");
-      } else {
-        setSyncBaseline(null);
-        console.log("⚠️ No Firestore document found at", DOC_PATH);
-      }
-      startRealtimeFirestoreSync();
-      return hasCloudData;
-    } catch (err) {
-      console.error("❌ Firestore load error:", err);
-      // Still start the listener: it may recover when the connection returns.
-      startRealtimeFirestoreSync();
+  async function veSheetsWrite_(payload, expectedRevision) {
+    if(!navigator.onLine)throw new Error("Internet उपलब्ध नाही. नोंदी Offline सुरक्षित आहेत.");
+    if(!auth.currentUser)throw new Error("Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.");
+    const writeId="VE-"+Date.now()+"-"+Math.random().toString(36).slice(2);
+    const body={action:"save",apiKey:VE_SHEETS_BACKUP_API_KEY,expectedRevision:Number(expectedRevision)||0,writeId,data:payload};
+    // no-cors POST is followed by JSONP verification; success is never assumed
+    // from the opaque fetch response alone.
+    await fetch(VE_SHEETS_BACKUP_URL,{method:"POST",mode:"no-cors",redirect:"follow",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});
+    const check=await veSheetsLoadSnapshot_();
+    if(check.writeId!==writeId || Number(check.revision)!==Number(expectedRevision)+1){
+      const err=new Error("Google Sheets मध्ये दुसऱ्या डिव्हाइसवर बदल झाले आहेत. डेटा overwrite केलेला नाही. Manual Sync करा.");
+      err.code="VE_SHEETS_CONFLICT";
       throw err;
     }
+    veSheetsRevision=Number(check.revision)||0;
+    localStorage.setItem(VE_SHEETS_REVISION_KEY,String(veSheetsRevision));
+    localStorage.removeItem(VE_SHEETS_PENDING_KEY);
+    veSheetsLastSnapshot=JSON.stringify(payload);
+    window.__veLocalUnsynced=false;
+    window.__veLastCloudSaveError=null;
+    setSyncBadge("ONLINE","Google Sheets Sync पूर्ण झाले.");
+    return true;
   }
-
-  // Keep Desktop and Mobile in sync while the app remains open.
-  function startRealtimeFirestoreSync() {
-    if (realtimeUnsubscribe) return;
-    realtimeUnsubscribe = onSnapshot(mainDataDoc, { includeMetadataChanges: true }, (snap) => {
-      if (!snap.exists()) return;
-      // Ignore local pending-write echoes and snapshots arriving during a local save.
-      if (snap.metadata && snap.metadata.hasPendingWrites) return;
-      if (firestoreSaveCount > 0) return;
-      applyRemoteFirestoreData(snap.data(), "real-time listener");
-    }, (err) => {
-      console.error("❌ Firestore real-time sync error:", err);
-    });
-    window.__veFirestoreRealtimeActive = true;
+  function setSyncBadge(state,titleText){
+    const host=document.querySelector('.home-live-badge'); if(!host)return;
+    const offline=!navigator.onLine||state==='OFFLINE';
+    const conflict=!offline&&(state==='SYNC'||state==='CONFLICT'||!!window.__veLocalUnsynced);
+    const active=offline?'OFFLINE':conflict?'CONFLICT':'ONLINE';
+    const color=active==='OFFLINE'?'#fb7185':active==='CONFLICT'?'#f59e0b':'#22c55e';
+    host.innerHTML=`<span style="display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:${color};box-shadow:0 0 8px ${color}"></span>${active}`;
+    host.title=titleText||'Google Sheets Sync तपासण्यासाठी क्लिक करा.';
+    host.setAttribute('aria-label',active+' - Click to check sync');
+    host.onclick=()=>{if(typeof window.veManualSync==='function')window.veManualSync();};
   }
+  window.addEventListener('online',()=>{setSyncBadge('SYNC','Internet परत आले. Offline नोंदी Sync होत आहेत.');setTimeout(()=>window.veAutoReconnectSync&&window.veAutoReconnectSync(),900);});
+  window.addEventListener('offline',()=>setSyncBadge('OFFLINE','Internet नाही. नोंदी या डिव्हाइसवर सेव्ह होत आहेत.'));
 
-  // Safe reconnect sync: upload only when Cloud has not changed since this device last downloaded it.
-  window.veManualSync = async function() {
-    if (!navigator.onLine) { setSyncBadge('OFFLINE', 'Internet उपलब्ध नाही. नोंदी या डिव्हाइसवर सेव्ह आहेत.'); alert('Internet उपलब्ध नाही. Offline नोंदी या डिव्हाइसवर सुरक्षित आहेत.'); return false; }
-    if (!window.__veAuthReady || !auth.currentUser) { alert('Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.'); return false; }
-    setSyncBadge('SYNCING', 'Cloud तपासत आहे...');
-    try {
-      await firestoreWriteQueue;
-      const cloudSnap = await getDoc(mainDataDoc);
-      const cloudJson = cloudSnap.exists() ? JSON.stringify(cloudSnap.data()) : '__VE_NO_CLOUD_DOC__';
-      const baseline = localStorage.getItem(VE_SYNC_BASELINE_KEY);
-      const localJson = JSON.stringify(DATA);
-      const localPending = !!window.__veLocalUnsynced || localStorage.getItem(VE_SYNC_PENDING_KEY) === '1';
-      if (!localPending && cloudSnap.exists()) {
-        applyRemoteFirestoreData(cloudSnap.data(), 'manual sync check');
-        setSyncBaseline(cloudJson);
-        setSyncBadge('ONLINE', 'Cloud आणि या डिव्हाइसचा डेटा Sync आहे.');
-        alert('Sync पूर्ण आहे. Cloud मधील नवीन डेटा या डिव्हाइसवर अपडेट केला.');
-        return true;
-      }
-      if ((baseline !== null && baseline !== cloudJson) || (baseline === null && localPending && cloudSnap.exists())) {
-        setSyncBadge('CONFLICT', 'Cloud मध्ये दुसऱ्या डिव्हाइसवर बदल झाले आहेत.');
-        const choose = confirm(`Cloud मध्ये मागील Sync नंतर बदल झाले आहेत.\n\nOK = Cloud डेटा या डिव्हाइसवर घ्या (या डिव्हाइसवरील Offline बदल बदलले जातील).\nCancel = Offline डेटा Backup करून सुरक्षित ठेवा; Cloud Overwrite करू नका.`);
-        if (choose) {
-          downloadLocalBackup();
-          if (!confirm('Local Backup डाउनलोड सुरू केला आहे. आता Cloud डेटा या डिव्हाइसवर आणायचा?')) return false;
-          if (cloudSnap.exists()) applyRemoteFirestoreData(cloudSnap.data(), 'conflict resolution: cloud');
-          else { DATA = {}; localStorage.setItem(KEY, JSON.stringify(DATA)); renderAll(); }
-          setSyncBaseline(cloudJson);
-          window.__veLocalUnsynced = false; localStorage.removeItem(VE_SYNC_PENDING_KEY);
-          setSyncBadge('ONLINE', 'Cloud डेटा वापरात आहे.');
-          alert('Cloud डेटा लोड झाला.');
-          return true;
-        }
-        downloadLocalBackup();
-        const overwrite = confirm(`Offline डेटा Backup डाउनलोड केला आहे.\n\nOK = Offline डेटा Cloud वर Upload करून Cloud मधील बदल Overwrite करा.\nCancel = Upload रद्द करा; डेटा दोन्ही ठिकाणी सुरक्षित राहील.`);
-        if (!overwrite) { setSyncBadge('CONFLICT', 'Sync थांबवला. Backup डाउनलोड केला आहे.'); return false; }
-      }
-      const payload = JSON.parse(localJson);
-      const bytes = new TextEncoder().encode(localJson).length;
-      if (bytes > 950000) throw new Error('डेटा Firestore च्या सुरक्षित 950 KB मर्यादेपेक्षा मोठा आहे.');
-      await setDoc(mainDataDoc, payload);
-      lastRemoteDataJson = localJson; setSyncBaseline(localJson);
-      window.__veLocalUnsynced = false; window.__veLastCloudSaveError = null;
-      localStorage.removeItem(VE_SYNC_PENDING_KEY);
-      setSyncBadge('ONLINE', 'Offline नोंदी Cloud वर Sync झाल्या.');
-      alert('यशस्वी! या डिव्हाइसवरील नोंदी Firebase Cloud वर Sync झाल्या.');
-      return true;
-    } catch(err) {
-      window.__veLocalUnsynced = true; localStorage.setItem(VE_SYNC_PENDING_KEY, '1');
-      setSyncBadge('OFFLINE', 'Sync अयशस्वी. पुन्हा प्रयत्न करा.');
-      alert('Sync झाले नाही: ' + (err.message || err)); return false;
-    }
-  };
-
-  // Independent Loan Cloud document: Loan data stays separate from the main DATA document.
-  const loanCloudDoc = doc(db, "apps", "vaibhav_enterprises_loans");
-  let loanCloudWriteQueue = Promise.resolve();
-  let loanCloudUnsubscribe = null;
-  let loanCloudApplyingRemote = false;
-  window.veLoanCloudSave = function(payload) {
-    const snapshot = JSON.parse(JSON.stringify(payload || {loans:[], repayments:[], options:['PL','Credit Card','HL']}));
-    const job = loanCloudWriteQueue.then(async () => {
-      if (!auth.currentUser) throw new Error('Loan Cloud Sync साठी आधी App मध्ये Sign In करा.');
-      await setDoc(loanCloudDoc, snapshot);
-      queueVeSheetsBackup_("Loan Firestore save");
-      return true;
+  function downloadLocalBackup(){
+    try{const blob=new Blob([JSON.stringify({...veSheetsPayload_(),mainData:DATA},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Vaibhav_Enterprises_Offline_Backup_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}catch(e){console.error('Backup export failed',e);}
+  }
+  async function loadFromFirestore(){
+    const result=await veSheetsLoadSnapshot_();
+    veSheetsRevision=Number(result.revision)||0;
+    localStorage.setItem(VE_SHEETS_REVISION_KEY,String(veSheetsRevision));
+    const d=result.data||{};
+    const hasRows=Object.keys(d).some(k=>Array.isArray(d[k])&&d[k].length)||Object.keys(d).some(k=>!Array.isArray(d[k])&&k!=="loanOptions");
+    if(hasRows)veApplySheetsData_(d,"initial load");
+    else veSheetsLastSnapshot=JSON.stringify(d);
+    setSyncBadge('ONLINE','Google Sheets मधील नवीनतम डेटा Load झाला.');
+    return hasRows;
+  }
+  function saveToFirestore(){
+    const job=veSheetsQueue.then(async()=>{
+      const payload=veSheetsPayload_();
+      const expected=veSheetsRevision;
+      return await veSheetsWrite_(payload,expected);
     });
-    loanCloudWriteQueue = job.catch(err => console.error('Loan Cloud save failed:', err));
+    veSheetsQueue=job.catch(err=>{
+      window.__veLocalUnsynced=true;window.__veLastCloudSaveError=err;
+      try{localStorage.setItem(VE_SHEETS_PENDING_KEY,'1');}catch(e){}
+      setSyncBadge(navigator.onLine?'SYNC':'OFFLINE',err?.message||'Offline नोंदी Sync बाकी आहेत.');
+      console.error('Google Sheets save failed:',err);
+    });
     return job;
+  }
+  window.saveToFirestore=saveToFirestore;
+  window.loadFromFirestore=loadFromFirestore;
+  window.veQueueSheetsBackup=()=>saveToFirestore();
+  window.restoreGoogleSheetsBackup=async function(){
+    if(!confirm('Google Sheets मधील डेटा या App मध्ये Restore करायचा आहे का? सध्याच्या डिव्हाइसवरील बदल आधी Backup होतील.'))return false;
+    if(window.__veSheetsRestoreBusy)return false;
+    window.__veSheetsRestoreBusy=true;
+    try{downloadLocalBackup();const result=await veSheetsLoadSnapshot_();veSheetsRevision=Number(result.revision)||0;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(veSheetsRevision));veApplySheetsData_(result.data,'manual restore');window.__veLocalUnsynced=false;localStorage.removeItem(VE_SHEETS_PENDING_KEY);setSyncBadge('ONLINE','Google Sheets मधील डेटा Restore झाला.');alert('Google Sheets मधील नवीनतम डेटा Restore झाला.');return true;}
+    catch(e){alert('Restore झाले नाही: '+(e.message||e));return false;}finally{window.__veSheetsRestoreBusy=false;}
   };
-  window.veLoanCloudLoad = async function() {
-    if (!auth.currentUser) return false;
-    const snap = await getDoc(loanCloudDoc);
-    if (snap.exists()) {
-      window.dispatchEvent(new CustomEvent('ve-loan-cloud-data', {detail:snap.data()}));
-    } else {
-      const localRaw = localStorage.getItem('VE_INDEPENDENT_LOAN_DATA_V1');
-      const localOpts = localStorage.getItem('VE_INDEPENDENT_LOAN_OPTIONS_V1');
-      if (localRaw) {
-        let localData; try { localData = JSON.parse(localRaw); } catch(e) { localData = {loans:[],repayments:[]}; }
-        let options; try { options = JSON.parse(localOpts) || ['PL','Credit Card','HL']; } catch(e) { options=['PL','Credit Card','HL']; }
-        await window.veLoanCloudSave({...localData, options});
+  window.veManualSync=async function(){
+    if(!navigator.onLine){setSyncBadge('OFFLINE');alert('Internet उपलब्ध नाही. Offline नोंदी सुरक्षित आहेत.');return false;}
+    if(!window.__veAuthReady||!auth.currentUser){alert('Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.');return false;}
+    setSyncBadge('SYNC','Google Sheets तपासत आहे...');
+    try{
+      const remote=await veSheetsLoadSnapshot_();
+      const remoteRev=Number(remote.revision)||0;
+      const localPending=!!window.__veLocalUnsynced||localStorage.getItem(VE_SHEETS_PENDING_KEY)==='1';
+      if(!localPending){veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));veApplySheetsData_(remote.data,'manual sync');setSyncBadge('ONLINE','Google Sheets मधील नवीनतम डेटा या डिव्हाइसवर आला.');alert('Sync पूर्ण! Google Sheets मधील नवीनतम डेटा अपडेट झाला.');return true;}
+      if(remoteRev!==veSheetsRevision){
+        downloadLocalBackup();
+        const useCloud=confirm('Google Sheets मध्ये दुसऱ्या डिव्हाइसवर बदल झाले आहेत.\n\nOK = Google Sheets डेटा या डिव्हाइसवर घ्या.\nCancel = या डिव्हाइसवरील Offline बदल ठेवून Cloud वर पाठवण्याचा प्रयत्न करा. आधी Local Backup डाउनलोड केला आहे.');
+        if(useCloud){veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));veApplySheetsData_(remote.data,'conflict resolution: cloud');window.__veLocalUnsynced=false;localStorage.removeItem(VE_SHEETS_PENDING_KEY);alert('Google Sheets डेटा Restore झाला.');return true;}
+        if(!confirm('Local Backup डाउनलोड झाला आहे. OK केल्यास या डिव्हाइसचा पूर्ण डेटा Google Sheets वर जाईल आणि सध्याचा Cloud snapshot बदलेल. पुढे जायचे?'))return false;
+        veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));
       }
-    }
-    if (!loanCloudUnsubscribe) {
-      loanCloudUnsubscribe = onSnapshot(loanCloudDoc, {includeMetadataChanges:true}, snap => {
-        if (!snap.exists() || snap.metadata?.hasPendingWrites) return;
-        window.dispatchEvent(new CustomEvent('ve-loan-cloud-data', {detail:snap.data()}));
-      }, err => console.error('Loan Cloud listener failed:', err));
-    }
+      await saveToFirestore();
+      if(window.__veLastCloudSaveError)throw window.__veLastCloudSaveError;
+      alert('यशस्वी! या डिव्हाइसवरील नोंदी Google Sheets मध्ये Sync झाल्या.');return true;
+    }catch(e){window.__veLocalUnsynced=true;localStorage.setItem(VE_SHEETS_PENDING_KEY,'1');setSyncBadge('CONFLICT',e.message||'Sync अयशस्वी.');alert('Sync झाले नाही: '+(e.message||e));return false;}
+  };
+  window.veAutoReconnectSync=async function(){
+    if(!navigator.onLine||!window.__veAuthReady||!auth.currentUser)return false;
+    try{
+      const remote=await veSheetsLoadSnapshot_();
+      const remoteRev=Number(remote.revision)||0;
+      const pending=!!window.__veLocalUnsynced||localStorage.getItem(VE_SHEETS_PENDING_KEY)==='1';
+      if(!pending){veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));veApplySheetsData_(remote.data,'automatic reconnect');return true;}
+      if(remoteRev!==veSheetsRevision){setSyncBadge('CONFLICT','दुसऱ्या डिव्हाइसवर बदल आहेत. Manual Sync करा.');return false;}
+      await saveToFirestore();return !window.__veLastCloudSaveError;
+    }catch(e){window.__veLocalUnsynced=true;localStorage.setItem(VE_SHEETS_PENDING_KEY,'1');setSyncBadge('SYNC',e.message||'Auto Sync अयशस्वी.');return false;}
+  };
+  window.veLoanCloudSave=function(payload){
+    const d=payload||{loans:[],repayments:[],options:['PL','Credit Card','HL']};
+    localStorage.setItem('VE_INDEPENDENT_LOAN_DATA_V1',JSON.stringify({loans:Array.isArray(d.loans)?d.loans:[],repayments:Array.isArray(d.repayments)?d.repayments:[]}));
+    localStorage.setItem('VE_INDEPENDENT_LOAN_OPTIONS_V1',JSON.stringify(Array.isArray(d.options)?d.options:['PL','Credit Card','HL']));
+    window.__veLocalUnsynced=true;localStorage.setItem(VE_SHEETS_PENDING_KEY,'1');
+    return saveToFirestore();
+  };
+  window.veLoanCloudLoad=async function(){
+    const l=getIndependentLoanBackup_();
+    window.dispatchEvent(new CustomEvent('ve-loan-cloud-data',{detail:{...l.loanData,options:l.loanOptions}}));
     return true;
   };
-  window.veLoanCloudReady = true;
+  window.veLoanCloudReady=true;
   window.dispatchEvent(new Event('ve-firestore-ready'));
 
-  // छोटे helper: save on explicit call and when saveData() is invoked
-  window.saveToFirestore = saveToFirestore;
-  window.loadFromFirestore = loadFromFirestore;
   window.veAgreementApi = {
     async saveAgreement(data) {
       if (!data || !data.estimateNo) throw new Error("Agreement Estimate क्रमांक उपलब्ध नाही.");
@@ -14168,7 +13986,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     const gate=document.getElementById('ve-auth-gate'); if(gate)gate.style.display='none';
     try{
-      console.log('🔄 Loading authenticated Firestore data...');
+      console.log('🔄 Loading authenticated Google Sheets data...');
       window.__veFirestoreLoadPromise=loadFromFirestore();
       const hasCloudData=await window.__veFirestoreLoadPromise;
       if(!hasCloudData){
@@ -14179,13 +13997,11 @@ document.addEventListener('DOMContentLoaded',()=>{
         try { await window.veLoanCloudLoad(); }
         catch(loanSyncError) { console.error('Loan Cloud initial load failed:', loanSyncError); }
       }
-      // After both Firestore documents have loaded, mirror the current data to Sheets.
-      queueVeSheetsBackup_("app startup after Firestore load");
       if(typeof window.veRunCompanySetup==='function') window.veRunCompanySetup();
       if(typeof renderVendorPaymentReport==='function') renderVendorPaymentReport();
       authInitialized=true;
     }catch(err){
-      console.error('Authenticated Firestore load failed:',err);
+      console.error('Authenticated Google Sheets load failed:',err);
       const code = String(err && err.code || '').toLowerCase();
       const networkFailure = !navigator.onLine ||
         ['unavailable','deadline-exceeded','cancelled','auth/network-request-failed','network-request-failed'].includes(code);
@@ -14206,61 +14022,11 @@ document.addEventListener('DOMContentLoaded',()=>{
       } else {
         // Keep the original security behavior for non-network errors.
         await signOut(auth);
-        showAuthGate('Firestore access error: '+(err.message||'Rules / connection तपासा.'));
+        showAuthGate('Google Sheets access error: '+(err.message||'API Key / Deployment तपासा.'));
       }
     }
   });
-  // Reconnect sync: upload local pending data only when the cloud still
-  // matches this device's last known baseline. If both devices changed,
-  // preserve local data and leave the existing manual conflict resolver available.
-  window.veAutoReconnectSync = async function(){
-    if (!navigator.onLine || !window.__veAuthReady || !auth.currentUser) return false;
-    try {
-      await firestoreWriteQueue;
-      const pending = !!window.__veLocalUnsynced || localStorage.getItem(VE_SYNC_PENDING_KEY) === '1';
-      const cloudSnap = await getDoc(mainDataDoc);
-      const cloudJson = cloudSnap.exists() ? JSON.stringify(cloudSnap.data()) : '__VE_NO_CLOUD_DOC__';
-      const baseline = localStorage.getItem(VE_SYNC_BASELINE_KEY);
-      if (!pending) {
-        if (cloudSnap.exists()) applyRemoteFirestoreData(cloudSnap.data(), 'automatic reconnect');
-        setSyncBadge('ONLINE', 'Cloud आणि या डिव्हाइसचा डेटा Sync आहे.');
-        return true;
-      }
-      if (baseline !== null && baseline !== cloudJson) {
-        setSyncBadge('CONFLICT', 'दोन्ही डिव्हाइसवर बदल आहेत. डेटा सुरक्षित ठेवला आहे; Sync बॅजवर क्लिक करा.');
-        return false;
-      }
-      if (baseline === null && cloudSnap.exists()) {
-        setSyncBadge('CONFLICT', 'Cloud मधील डेटा बदललेला असू शकतो. सुरक्षिततेसाठी Manual Sync आवश्यक आहे.');
-        return false;
-      }
-      const localJson = JSON.stringify(DATA);
-      const bytes = new TextEncoder().encode(localJson).length;
-      if (bytes > 950000) throw new Error('डेटा Firestore च्या सुरक्षित 950 KB मर्यादेपेक्षा मोठा आहे.');
-      await setDoc(mainDataDoc, JSON.parse(localJson));
-      lastRemoteDataJson = localJson;
-      setSyncBaseline(localJson);
-      window.__veLocalUnsynced = false;
-      window.__veLastCloudSaveError = null;
-      localStorage.removeItem(VE_SYNC_PENDING_KEY);
-      setSyncBadge('ONLINE', 'Offline नोंदी आपोआप Cloud वर Sync झाल्या.');
-      return true;
-    } catch(err) {
-      window.__veLocalUnsynced = true;
-      try { localStorage.setItem(VE_SYNC_PENDING_KEY, '1'); } catch(e) {}
-      setSyncBadge('SYNC', 'Automatic Sync पूर्ण झाला नाही. बॅजवर क्लिक करून पुन्हा प्रयत्न करा.');
-      console.error('Automatic reconnect sync failed:', err);
-      return false;
-    }
-  };
-
-  window.addEventListener('online', () => {
-    window.__veOfflineMode = false;
-    setSyncBadge('SYNC', 'Internet परत आले. Offline नोंदींचा Sync सुरू आहे.');
-    setTimeout(() => window.veAutoReconnectSync && window.veAutoReconnectSync(), 800);
-  });
-  window.addEventListener('offline', () => setSyncBadge('OFFLINE', 'Internet नाही. Offline नोंदी या डिव्हाइसवर सेव्ह होतील.'));
-  window.addEventListener('load', () => setSyncBadge(navigator.onLine ? 'ONLINE' : 'OFFLINE', 'Click करून Firebase Sync तपासा.'));
+  window.addEventListener('load', () => setSyncBadge(navigator.onLine ? 'ONLINE' : 'OFFLINE', 'Click करून Google Sheets Sync तपासा.'));
   window.veSignOut=()=>signOut(auth);
   window.veAuth=auth;
 
@@ -14271,7 +14037,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 
 
 <script>
-// Installable PWA support. Core app remains online-first for Firestore sync.
+// Installable PWA support. Core app uses Google Sheets for shared data sync.
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('./sw.js').catch(function (err) { console.warn('PWA service worker registration failed:', err); });
