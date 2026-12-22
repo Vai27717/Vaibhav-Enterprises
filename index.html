@@ -13708,6 +13708,43 @@ document.addEventListener('DOMContentLoaded',()=>{
 
   const mainDataDoc = doc(db, DOC_PATH.collection, DOC_PATH.docId);
 
+  // Company signature is intentionally stored in Firestore (not only in the
+  // local device / Google Sheets snapshot) so it follows the signed-in user
+  // across Desktop, Mobile and Laptop.
+  const companySignatureDoc = doc(db, "companySettings", "vaibhav_enterprises");
+  window.saveCompanySignatureToFirestore = async function(signature) {
+    if (!auth.currentUser) throw new Error("Company Signature सेव्ह करण्यासाठी आधी Sign In करा.");
+    if (typeof signature !== "string" || !signature.startsWith("data:image/")) throw new Error("Company Signature image योग्य नाही.");
+    try {
+      await setDoc(companySignatureDoc, { companySignature: signature, updatedAt: new Date().toISOString(), updatedBy: auth.currentUser.uid }, { merge: true });
+      localStorage.removeItem("VE_COMPANY_SIGNATURE_PENDING_V1");
+      return true;
+    } catch (err) {
+      try { localStorage.setItem("VE_COMPANY_SIGNATURE_PENDING_V1", "1"); } catch(e) {}
+      throw err;
+    }
+  };
+  window.addEventListener("online", () => {
+    if (localStorage.getItem("VE_COMPANY_SIGNATURE_PENDING_V1") === "1" && auth.currentUser && DATA?.companySignature) {
+      window.saveCompanySignatureToFirestore(DATA.companySignature).catch(err => console.error("Company Signature reconnect sync failed:", err));
+    }
+  });
+  window.loadCompanySignatureFromFirestore = async function() {
+    if (!auth.currentUser) return false;
+    const snap = await getDoc(companySignatureDoc);
+    if (snap.exists() && snap.data()?.companySignature) {
+      DATA.companySignature = snap.data().companySignature;
+      try { localStorage.setItem(KEY, JSON.stringify(DATA)); } catch(e) {}
+      return true;
+    }
+    // One-time migration: preserve an existing locally/sheets-saved signature.
+    if (DATA && DATA.companySignature) {
+      await window.saveCompanySignatureToFirestore(DATA.companySignature);
+      return true;
+    }
+    return false;
+  };
+
   // Google Sheets is the primary shared database for app records.
   // Firebase Authentication remains the login gate. Agreement / Completion
   // Drive-PDF code and the Estimate module are intentionally outside this block.
@@ -14003,6 +14040,9 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(!hasCloudData){
         await saveToFirestore();
       }
+      // Load/migrate the Company Signature independently from Firestore.
+      try { await window.loadCompanySignatureFromFirestore(); }
+      catch(signatureLoadError) { console.error('Company Signature Firestore load failed:', signatureLoadError); }
       window.__veAuthReady=true;
       if(typeof window.veLoanCloudLoad==='function') {
         try { await window.veLoanCloudLoad(); }
@@ -14152,8 +14192,19 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     DATA.companySignature = c.toDataURL("image/png");
     if(typeof saveData === "function") saveData();
     else localStorage.setItem("ve_final_v1", JSON.stringify(DATA));
-    document.getElementById("companySignatureStatus").textContent = "Signature saved successfully. It will appear in supported PDFs.";
+    const status = document.getElementById("companySignatureStatus");
     hasNewStroke = false;
+    if (typeof window.saveCompanySignatureToFirestore === "function") {
+      status.textContent = "Saving signature securely to Firestore...";
+      window.saveCompanySignatureToFirestore(DATA.companySignature).then(() => {
+        status.textContent = "Signature saved to Firestore. It will appear on your other signed-in devices.";
+      }).catch(err => {
+        status.textContent = "या Device वर सही सेव्ह झाली; Firestore Sync बाकी आहे: " + (err.message || err);
+        console.error("Company Signature Firestore save failed:", err);
+      });
+    } else {
+      status.textContent = "या Device वर सही सेव्ह झाली; Firestore अद्याप तयार नाही.";
+    }
   };
 })();
 
@@ -15199,7 +15250,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="p-3 rounded bg-purple-50 text-purple-900"><div class="text-sm">Interest + Fees</div><b id="loan-total-cost">₹0.00</b></div>
   </div>
   <div class="border rounded-xl p-3 mb-4">
-    <h3 class="font-bold text-lg mb-2">Add New Loan</h3>
+    <h3 id="loan-form-title" class="font-bold text-lg mb-2">Add New Loan</h3>
     <div class="grid md:grid-cols-3 gap-2">
       <label>Date<input id="loan-date" type="date" class="w-full p-2 border rounded"></label>
       <label>Loan Type<select id="loan-type" class="w-full p-2 border rounded" onchange="loanTypeChanged()"><option>PL</option><option>Credit Card</option><option>HL</option></select></label>
@@ -15213,7 +15264,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <label class="md:col-span-3">Description<textarea id="loan-description" class="w-full p-2 border rounded" rows="2" placeholder="Loan बद्दल माहिती"></textarea></label>
     </div>
     <div id="loan-calc-preview" class="text-sm font-semibold mt-2"></div>
-    <div class="flex flex-wrap gap-2 mt-3"><button class="smallbtn" onclick="saveLoanRecord()">💾 Save Loan</button><button class="smallbtn" onclick="loanResetForm()">Clear</button></div>
+    <div class="flex flex-wrap gap-2 mt-3"><button id="loan-save-btn" class="smallbtn" onclick="saveLoanRecord()">💾 Save Loan</button><button class="smallbtn" onclick="loanResetForm()">Clear</button></div>
   </div>
   <div class="border rounded-xl p-3 mb-4">
     <h3 class="font-bold text-lg mb-2">Loan Option Manage (+ / −)</h3>
@@ -15229,7 +15280,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <label class="md:col-span-4">Description<input id="loan-repay-description" class="w-full p-2 border rounded" placeholder="उदा. December EMI / Minimum Due"></label>
     </div>
     <div class="flex flex-wrap gap-2 mt-3"><button class="smallbtn" onclick="saveLoanRepayment()">Save Repayment</button><button class="smallbtn" onclick="shareLoanRepaymentWhatsApp()">🟢 WhatsApp Message</button></div>
-    <p class="muted text-xs mt-2">Credit Card Minimum निवडल्यास ती रक्कम Interest / Charges म्हणून नोंदवली जाईल; मूळ बाकी कमी होणार नाही.</p>
+    <p class="muted text-xs mt-2">Credit Card Minimum नोंदवण्यासाठी Loan मध्ये Credit Card निवडा, नंतर येथे Payment Type मधून Credit Card Minimum निवडा आणि Amount Paid (₹) मध्ये भरलेली Minimum रक्कम टाका. ती Interest / Charges म्हणून मोजली जाईल; मूळ बाकी कमी होणार नाही. इतर Loan साठी Regular Repayment निवडा.</p>
   </div>
   <div class="overflow-x-auto mb-4"><h3 class="font-bold text-lg mb-2">Loan List</h3><table class="w-full border text-sm"><thead><tr><th>Date</th><th>Type</th><th>Bank / Person</th><th>Loan Amount</th><th>Net Received</th><th>Paid</th><th>Balance</th><th>Action</th></tr></thead><tbody id="loan-list-body"></tbody></table></div>
   <div class="overflow-x-auto mb-4"><h3 class="font-bold text-lg mb-2">Selected Loan Details / EMI Table</h3><div id="loan-detail-heading" class="font-semibold mb-2"></div><table class="w-full border text-sm"><thead><tr><th>Date</th><th>Details</th><th>Paid</th><th>Interest / Fee</th><th>Balance</th><th>Action</th></tr></thead><tbody id="loan-detail-body"></tbody></table></div>
@@ -15239,7 +15290,7 @@ document.addEventListener('DOMContentLoaded', () => {
 'use strict';
 const KEY='VE_INDEPENDENT_LOAN_DATA_V1', OPTKEY='VE_INDEPENDENT_LOAN_OPTIONS_V1';
 const $=id=>document.getElementById(id), num=v=>Math.max(0,Number(v)||0), fmt=v=>'₹'+num(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-let selectedLoanId='';
+let selectedLoanId='', editingLoanId='';
 function read(){try{return JSON.parse(localStorage.getItem(KEY))||{loans:[],repayments:[]}}catch(e){return {loans:[],repayments:[]}}}
 function write(d){localStorage.setItem(KEY,JSON.stringify(d));if(window.veLoanCloudSave&&!window.__veLoanApplyingRemote){const payload={...d,options:opts()};window.veLoanCloudSave(payload).catch(err=>{console.error('Loan Cloud Sync failed:',err);alert('Loan या डिव्हाइसवर सेव्ह झाला; पण Cloud Sync झाला नाही. Internet / Sign In तपासा. कारण: '+(err?.message||err));});}}
 // Apply Loan data received from Firestore to this device. This listener is required for other devices to display new entries.
@@ -15249,28 +15300,78 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function dateNow(){let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 function loanBalance(d,l){let paid=d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0);let base=l.type==='PL'?num(l.emi)*num(l.months):num(l.amount);return Math.max(0,base-paid)}
 function loanCost(d,l){return num(l.fee)+d.repayments.filter(r=>r.loanId===l.id&&r.kind==='minimum').reduce((a,r)=>a+num(r.amount),0)+Math.max(0,num(l.emi)*num(l.months)-num(l.amount))}
-window.loanTypeChanged=function(){let t=$('loan-type').value,cc=t==='Credit Card',hl=t==='HL';$('loan-fee').disabled=cc;$('loan-emi-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-months-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-rate-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-repay-kind').value='regular';$('loan-repay-kind').disabled=!cc;loanCalcPreview()};
+window.loanTypeChanged=function(){let t=$('loan-type').value,cc=t==='Credit Card',hl=t==='HL';$('loan-fee').disabled=cc;$('loan-emi-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-months-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-rate-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-repay-kind').value='regular';$('loan-repay-kind').disabled=false;loanCalcPreview()};
 window.loanCalcPreview=function(){let a=num($('loan-amount').value),f=num($('loan-fee').value),e=num($('loan-emi').value),m=num($('loan-months').value);$('loan-calc-preview').textContent=$('loan-type').value==='PL'?`Net Received: ${fmt(a-f)} | Total EMI: ${fmt(e*m)} | Interest + Fee (approx.): ${fmt(Math.max(0,e*m-a)+f)}`:$('loan-type').value==='HL'?`Hand Loan Amount: ${fmt(a)}`:`Credit Card Outstanding: ${fmt(a)}`};
 window.loanAddOption=function(){let v=$('loan-new-option').value.trim();if(!v)return alert('Option नाव लिहा.');let a=opts();if(a.some(x=>x.toLowerCase()===v.toLowerCase()))return alert('हा Option आधीपासून आहे.');a.push(v);localStorage.setItem(OPTKEY,JSON.stringify(a));if(window.veLoanCloudSave)window.veLoanCloudSave({...read(),options:a}).catch(e=>console.error('Loan options sync failed',e));$('loan-new-option').value='';renderLoanPage()};
 window.loanDeleteOption=function(){let v=$('loan-options').value,a=opts();if(['PL','Credit Card','HL'].includes(v))return alert('मूळ Option delete करता येणार नाही.');a=a.filter(x=>x!==v);localStorage.setItem(OPTKEY,JSON.stringify(a));if(window.veLoanCloudSave)window.veLoanCloudSave({...read(),options:a}).catch(e=>console.error('Loan options sync failed',e));renderLoanPage()};
 function refreshOptions(){let a=opts();$('loan-type').innerHTML=a.map(x=>`<option>${esc(x)}</option>`).join('');$('loan-options').innerHTML=a.map(x=>`<option>${esc(x)}</option>`).join('')}
-window.loanResetForm=function(){['loan-party','loan-mobile','loan-amount','loan-fee','loan-emi','loan-description','loan-rate'].forEach(id=>$(id).value='');$('loan-months').value='12';$('loan-date').value=dateNow();$('loan-type').value='PL';loanTypeChanged()};
-window.saveLoanRecord=function(){let type=$('loan-type').value,amount=num($('loan-amount').value),party=$('loan-party').value.trim();if(!amount||!party)return alert('Loan Amount आणि Bank / Person Name आवश्यक आहे.');let fee=num($('loan-fee').value),emi=num($('loan-emi').value),months=num($('loan-months').value);if(type==='PL'&&(!emi||!months))return alert('PL साठी EMI आणि Months भरा.');let l={id:'LN-'+Date.now(),date:$('loan-date').value||dateNow(),type,party,mobile:$('loan-mobile').value.trim(),amount,fee,netReceived:amount-fee,emi,months,rate:num($('loan-rate').value),description:$('loan-description').value.trim()};let d=read();d.loans.unshift(l);write(d);selectedLoanId=l.id;renderLoanPage();alert('Loan Entry Save झाली.');};
+window.loanResetForm=function(){editingLoanId='';$('loan-form-title').textContent='Add New Loan';$('loan-save-btn').textContent='💾 Save Loan';['loan-party','loan-mobile','loan-amount','loan-fee','loan-emi','loan-description','loan-rate'].forEach(id=>$(id).value='');$('loan-months').value='12';$('loan-date').value=dateNow();$('loan-type').value='PL';loanTypeChanged()};
+window.saveLoanRecord=function(){let type=$('loan-type').value,amount=num($('loan-amount').value),party=$('loan-party').value.trim();if(!amount||!party)return alert('Loan Amount आणि Bank / Person Name आवश्यक आहे.');let fee=num($('loan-fee').value),emi=num($('loan-emi').value),months=num($('loan-months').value);if(type==='PL'&&(!emi||!months))return alert('PL साठी EMI आणि Months भरा.');let d=read(),l={id:editingLoanId||'LN-'+Date.now(),date:$('loan-date').value||dateNow(),type,party,mobile:$('loan-mobile').value.trim(),amount,fee,netReceived:amount-fee,emi,months,rate:num($('loan-rate').value),description:$('loan-description').value.trim()};let wasEdit=!!editingLoanId;if(editingLoanId){let ix=d.loans.findIndex(x=>x.id===editingLoanId);if(ix<0)return alert('Edit साठी Loan सापडले नाही.');l.schedule=d.loans[ix].schedule||[];d.loans[ix]=l;}else d.loans.unshift(l);write(d);selectedLoanId=l.id;editingLoanId='';$('loan-form-title').textContent='Add New Loan';$('loan-save-btn').textContent='💾 Save Loan';renderLoanPage();alert(wasEdit?'Loan Update झाली.':'Loan Entry Save झाली.');};
 window.saveLoanRepayment=function(){let id=$('loan-repay-id').value,amount=num($('loan-repay-amount').value);if(!id||!amount)return alert('Loan आणि Amount निवडा.');let d=read(),l=d.loans.find(x=>x.id===id);if(!l)return alert('Loan सापडले नाही.');let kind=$('loan-repay-kind').value;if(kind!=='minimum'&&amount>loanBalance(d,l)+0.005)return alert('भरलेली रक्कम बाकी Loan पेक्षा जास्त आहे.');let desc=$('loan-repay-description').value.trim();if(l.type==='PL'&&kind==='regular'&&!desc){let next=d.repayments.filter(x=>x.loanId===id&&x.kind==='regular').length+1;desc='EMI '+next;}let r={id:'LR-'+Date.now(),loanId:id,date:$('loan-repay-date').value||dateNow(),amount,kind,description:desc};d.repayments.unshift(r);write(d);selectedLoanId=id;renderLoanPage();alert('Repayment नोंदवली. ही Paid Payment मध्ये जाणार नाही.');};
 window.renderLoanPage=function(){let d=read();refreshOptions();let total=d.loans.reduce((a,l)=>a+num(l.amount),0),paid=d.repayments.filter(r=>r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0),bal=d.loans.reduce((a,l)=>a+loanBalance(d,l),0),cost=d.loans.reduce((a,l)=>a+loanCost(d,l),0);$('loan-total-taken').textContent=fmt(total);$('loan-total-repaid').textContent=fmt(paid);$('loan-total-balance').textContent=fmt(bal);$('loan-total-cost').textContent=fmt(cost);
-$('loan-list-body').innerHTML=d.loans.map(l=>{let p=d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0);return `<tr><td>${esc(l.date)}</td><td>${esc(l.type)}</td><td>${esc(l.party)}</td><td>${fmt(l.amount)}</td><td>${fmt(l.netReceived)}</td><td>${fmt(p)}</td><td>${fmt(loanBalance(d,l))}</td><td><button class="smallbtn" onclick="selectLoanDetails('${l.id}')">View</button> <button class="smallbtn" title="WhatsApp Message" aria-label="WhatsApp Message" onclick="shareLoanWhatsApp('${l.id}')">${l.type==='HL'?'🟢':'WhatsApp'}</button> <button class="smallbtn" onclick="deleteLoanRecord('${l.id}')">Delete</button></td></tr>`}).join('')||'<tr><td colspan="8">Loan नोंदी नाहीत.</td></tr>';
+$('loan-list-body').innerHTML=d.loans.map(l=>{let p=d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0);return `<tr><td>${esc(l.date)}</td><td>${esc(l.type)}</td><td>${esc(l.party)}</td><td>${fmt(l.amount)}</td><td>${fmt(l.netReceived)}</td><td>${fmt(p)}</td><td>${fmt(loanBalance(d,l))}</td><td><button class="smallbtn" onclick="editLoanRecord('${l.id}')">View / Edit</button> <button class="smallbtn" title="WhatsApp Message" aria-label="WhatsApp Message" onclick="shareLoanWhatsApp('${l.id}')">${l.type==='HL'?'🟢':'WhatsApp'}</button> <button class="smallbtn" onclick="exportSingleLoanPDF('${l.id}')">PDF</button> <button class="smallbtn" onclick="deleteLoanRecord('${l.id}')">Delete</button></td></tr>`}).join('')||'<tr><td colspan="8">Loan नोंदी नाहीत.</td></tr>';
 let sel=d.loans.find(l=>l.id===selectedLoanId)||d.loans[0];selectedLoanId=sel?.id||'';$('loan-repay-id').innerHTML=d.loans.map(l=>`<option value="${l.id}">${esc(l.party)} · ${esc(l.type)} · ${fmt(l.amount)}</option>`).join('');if(sel)$('loan-repay-id').value=sel.id;
 let rows='';if(sel){$('loan-detail-heading').textContent=`${sel.party} | ${sel.type} | Loan: ${fmt(sel.amount)} | Net Received: ${fmt(sel.netReceived)} | Balance: ${fmt(loanBalance(d,sel))}`;
-if(sel.type==='PL'){let balance=num(sel.amount),dt=new Date((sel.date||dateNow())+'T12:00:00');for(let i=1;i<=num(sel.months);i++){let dd=new Date(dt);dd.setMonth(dd.getMonth()+i);let date=`${String(dd.getDate()).padStart(2,'0')}-${String(dd.getMonth()+1).padStart(2,'0')}-${dd.getFullYear()}`;let actual=d.repayments.find(r=>r.loanId===sel.id&&r.kind==='regular'&&Number(r.description?.match(/EMI\s*(\d+)/i)?.[1])===i);let paidAmount=actual?num(actual.amount):0;balance=Math.max(0,balance-paidAmount);rows+=`<tr><td>${date}</td><td>EMI ${i} · ${actual?'Paid':'Pending'}</td><td>${actual?fmt(paidAmount):fmt(sel.emi)}</td><td>—</td><td>${fmt(balance)}</td><td>${actual?`<button class="smallbtn" onclick="deleteLoanRepayment('${actual.id}')">Delete</button>`:'-'}</td></tr>`}}
+if(sel.type==='PL'){let balance=num(sel.amount),dt=new Date((sel.date||dateNow())+'T12:00:00'),sched=Array.isArray(sel.schedule)&&sel.schedule.length?sel.schedule:[];for(let i=1;i<=num(sel.months);i++){let dd=new Date(dt);dd.setMonth(dd.getMonth()+i);let defaultDate=`${String(dd.getDate()).padStart(2,'0')}-${String(dd.getMonth()+1).padStart(2,'0')}-${dd.getFullYear()}`,sc=sched[i-1]||{},date=sc.date||defaultDate,planned=num(sc.amount||sel.emi),actual=d.repayments.find(r=>r.loanId===sel.id&&r.kind==='regular'&&Number(r.description?.match(/EMI\s*(\d+)/i)?.[1])===i),paidAmount=actual?num(actual.amount):0;balance=Math.max(0,balance-paidAmount);rows+=`<tr><td><input type="date" id="loan-sched-date-${i}" value="${/^\d{4}-\d{2}-\d{2}$/.test(date)?date:date.split('-').reverse().join('-')}" class="border rounded p-1"></td><td>EMI ${i} · ${actual?'Paid':'Pending'}</td><td><input type="number" min="0" step="0.01" id="loan-sched-amount-${i}" value="${paidAmount||planned}" class="border rounded p-1 w-28"></td><td>—</td><td>${fmt(balance)}</td><td>${actual?`<button class="smallbtn" onclick="deleteLoanRepayment('${actual.id}')">Delete</button>`:'-'}</td></tr>`}rows+=`<tr><td colspan="6"><button class="smallbtn" onclick="saveLoanSchedule('${sel.id}',${num(sel.months)})">Save EMI Date / Amount Changes</button></td></tr>`}
 let reps=d.repayments.filter(r=>r.loanId===sel.id).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.id).localeCompare(String(b.id)));if(sel.type==='PL'){let run=num(sel.amount);let history=reps.map(r=>{if(r.kind!=='minimum')run=Math.max(0,run-num(r.amount));return `<tr><td>${esc(r.date)}</td><td>${esc(r.description||'Repayment')}</td><td>${fmt(r.amount)}</td><td>—</td><td>${fmt(run)}</td><td><button class="smallbtn" onclick="deleteLoanRepayment('${r.id}')">Delete</button></td></tr>`}).join('');if(history)rows+='<tr><td colspan="6"><b>Actual EMI / Repayment History</b></td></tr>'+history}else{let run=num(sel.amount);rows=reps.map(r=>{if(r.kind!=='minimum')run=Math.max(0,run-num(r.amount));return `<tr><td>${esc(r.date)}</td><td>${r.kind==='minimum'?'Credit Card Minimum – Interest / Charges':esc(r.description||'Repayment')}</td><td>${fmt(r.amount)}</td><td>${r.kind==='minimum'?fmt(r.amount):'—'}</td><td>${fmt(run)}</td><td><button class="smallbtn" onclick="deleteLoanRepayment('${r.id}')">Delete</button></td></tr>`}).join('')||rows}}
 $('loan-detail-body').innerHTML=rows||'<tr><td colspan="6">या Loan ची नोंद नाही.</td></tr>';
 };
+window.editLoanRecord=function(id){let l=read().loans.find(x=>x.id===id);if(!l)return alert('Loan सापडले नाही.');editingLoanId=id;$('loan-form-title').textContent='Edit Loan';$('loan-save-btn').textContent='Update Loan';$('loan-date').value=l.date||dateNow();$('loan-type').value=l.type;$('loan-party').value=l.party||'';$('loan-mobile').value=l.mobile||'';$('loan-amount').value=l.amount||0;$('loan-fee').value=l.fee||0;$('loan-emi').value=l.emi||0;$('loan-months').value=l.months||12;$('loan-rate').value=l.rate||0;$('loan-description').value=l.description||'';loanTypeChanged();selectedLoanId=id;renderLoanPage();$('loan').scrollIntoView({behavior:'smooth',block:'start'});};
+window.saveLoanSchedule=function(id,count){let d=read(),l=d.loans.find(x=>x.id===id);if(!l)return alert('Loan सापडले नाही.');l.schedule=[];for(let i=1;i<=count;i++){let date=$('loan-sched-date-'+i)?.value||'',amount=num($('loan-sched-amount-'+i)?.value);l.schedule.push({date,amount});}write(d);selectedLoanId=id;renderLoanPage();alert('PL EMI Schedule Update झाली.');};
 window.selectLoanDetails=function(id){selectedLoanId=id;renderLoanPage()};
 window.deleteLoanRecord=function(id){if(!confirm('हा Loan आणि त्याच्या repayment नोंदी delete करायच्या?'))return;let d=read();d.loans=d.loans.filter(l=>l.id!==id);d.repayments=d.repayments.filter(r=>r.loanId!==id);write(d);selectedLoanId='';renderLoanPage()};
 window.deleteLoanRepayment=function(id){if(!confirm('ही repayment entry delete करायची?'))return;let d=read();d.repayments=d.repayments.filter(r=>r.id!==id);write(d);renderLoanPage()};
 function wa(msg,mobile){let n=String(mobile||'').replace(/\D/g,'');if(n.length===10)n='91'+n;window.open('https://wa.me/'+n+'?text='+encodeURIComponent(msg),'_blank')}
-window.shareLoanWhatsApp=function(id){let l=read().loans.find(x=>x.id===id);if(!l)return;let msg=`Loan Entry\nDate: ${l.date}\nType: ${l.type}\nFrom: ${l.party}\nLoan Amount: ${fmt(l.amount)}\nNet Received: ${fmt(l.netReceived)}`;if(l.type!=='HL'){if(num(l.fee)>0)msg+=`\nProcessing Fee: ${fmt(l.fee)}`;if(num(l.emi)>0)msg+=`\nMonthly EMI: ${fmt(l.emi)}`;if(l.months)msg+=`\nMonths: ${l.months}`;if(l.description)msg+=`\nDescription: ${l.description}`;}else if(l.months)msg+=`\nMonths: ${l.months}`;msg+='\nVaibhav Enterprises';wa(msg,l.mobile)};
+function amountWordsIN(v){let n=Math.round(num(v));if(!n)return 'zero';const u=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],t=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];function two(x){return x<20?u[x]:t[Math.floor(x/10)]+(x%10?' '+u[x%10]:'')}function conv(x){let a=[];if(x>=10000000){a.push(conv(Math.floor(x/10000000))+' Crore');x%=10000000}if(x>=100000){a.push(conv(Math.floor(x/100000))+' Lakh');x%=100000}if(x>=1000){a.push(conv(Math.floor(x/1000))+' Thousand');x%=1000}if(x>=100){a.push(u[Math.floor(x/100)]+' Hundred');x%=100}if(x)a.push(two(x));return a.join(' ')}return conv(n)||'zero'}
+window.shareLoanWhatsApp=function(id){let d=read(),l=d.loans.find(x=>x.id===id);if(!l)return;let msg='';if(l.type==='HL'){let reps=d.repayments.filter(r=>r.loanId===id&&r.kind!=='minimum').sort((a,b)=>String(a.date).localeCompare(String(b.date)));let bal=loanBalance(d,l);msg=`👉${String(l.date||'').split('-').reverse().join('-')}| ${fmt(l.netReceived)} | Receive\n\n`;reps.forEach((r,i)=>{msg+=`${i+1}. ${String(r.date||'').split('-').reverse().join('-')}| ${fmt(r.amount)} | Paid\n`;});msg+=`\n-----------------------------------\n\nBalance  ${fmt(bal)}\n\n*In word amount: ${amountWordsIN(bal)} Balance\n\n**Thank You**\n\n*For Vaibhav Enterprises`; }else{msg=`Loan Entry\nDate: ${l.date}\nType: ${l.type}\nFrom: ${l.party}\nLoan Amount: ${fmt(l.amount)}\nNet Received: ${fmt(l.netReceived)}`;if(num(l.fee)>0)msg+=`\nProcessing Fee: ${fmt(l.fee)}`;if(num(l.emi)>0)msg+=`\nMonthly EMI: ${fmt(l.emi)}`;if(l.months)msg+=`\nMonths: ${l.months}`;if(l.description)msg+=`\nDescription: ${l.description}`;msg+='\nVaibhav Enterprises';}wa(msg,l.mobile)};
 window.shareLoanRepaymentWhatsApp=function(){let d=read(),l=d.loans.find(x=>x.id===$('loan-repay-id').value);if(!l)return alert('Loan निवडा.');let a=num($('loan-repay-amount').value);if(!a)return alert('Amount भरा.');wa(`Loan Repayment Update\nName: ${l.party}\nDate: ${$('loan-repay-date').value||dateNow()}\nAmount: ${fmt(a)}\nType: ${$('loan-repay-kind').value==='minimum'?'Credit Card Minimum / Interest':'Repayment'}\nDescription: ${$('loan-repay-description').value||'-'}\nVaibhav Enterprises`,l.mobile)};
+window.exportSingleLoanPDF=function(id){
+ const d=read(),l=d.loans.find(x=>x.id===id);if(!l)return alert('Loan सापडले नाही.');
+ if(!window.jspdf?.jsPDF)return alert('PDF library load झाली नाही.');
+ const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4',compress:true});
+ const pageW=210,left=14,right=196,tableW=182;let y=14;
+ const money=v=>'Rs. '+(Number(v)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const dateText=v=>{const a=String(v||'').split('-');return a.length===3&&a[0].length===4?`${a[2]}-${a[1]}-${a[0]}`:String(v||'-')};
+ const clean=v=>String(v??'-').replace(/[^\x20-\x7E]/g,' ').replace(/\s+/g,' ').trim()||'-';
+ const pageCheck=h=>{if(y+h>282){doc.addPage();y=16;}};
+ const text=(v,x,yy,size=9,color=[45,55,72],style='normal')=>{doc.setFont('helvetica',style);doc.setFontSize(size);doc.setTextColor(...color);doc.text(clean(v),x,yy)};
+ // Header band
+ doc.setFillColor(23,54,93);doc.rect(0,0,pageW,34,'F');
+ doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text('VAIBHAV ENTERPRISES',14,14);
+ doc.setFontSize(10);doc.setFont('helvetica','normal');doc.text('LOAN ACCOUNT STATEMENT',14,22);
+ doc.setFontSize(9);doc.text('Generated: '+new Date().toLocaleDateString('en-GB'),196,22,{align:'right'});
+ y=43;
+ // Details card
+ doc.setFillColor(240,245,251);doc.roundedRect(14,y,182,29,2,2,'F');
+ text('LOAN DETAILS',19,y+7,9,[23,54,93],'bold');
+ text('Loan Date',19,y+15,8,[90,100,115],'normal');text(dateText(l.date),19,y+22,10,[35,45,60],'bold');
+ text('Loan Type',77,y+15,8,[90,100,115]);text(l.type,77,y+22,10,[35,45,60],'bold');
+ text('Bank / Person',132,y+15,8,[90,100,115]);text(l.party,132,y+22,10,[35,45,60],'bold');
+ y+=38;
+ // Summary tiles
+ const bal=loanBalance(d,l),regular=d.repayments.filter(r=>r.loanId===id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0),charges=d.repayments.filter(r=>r.loanId===id&&r.kind==='minimum').reduce((a,r)=>a+num(r.amount),0);
+ const tile=(x,label,val,fill,ink)=>{doc.setFillColor(...fill);doc.roundedRect(x,y,57,22,2,2,'F');text(label,x+4,y+7,7,ink,'bold');text(money(val),x+4,y+16,10,ink,'bold');};
+ tile(14,'LOAN AMOUNT',l.amount,[232,240,250],[23,54,93]);tile(76,'NET RECEIVED',l.netReceived,[226,245,235],[22,110,70]);tile(138,'BALANCE',bal,[255,241,224],[160,85,15]);
+ y+=31;
+ // Repayment history table
+ pageCheck(24);doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(23,54,93);doc.text('TRANSACTION HISTORY',14,y);y+=6;
+ const cols=[14,43,112,145,196];
+ const header=()=>{doc.setFillColor(38,91,145);doc.rect(14,y,tableW,9,'F');text('DATE',17,y+6,8,[255,255,255],'bold');text('DESCRIPTION',46,y+6,8,[255,255,255],'bold');text('TYPE',115,y+6,8,[255,255,255],'bold');text('AMOUNT',193,y+6,8,[255,255,255],'bold');y+=9;};
+ header();
+ const rows=d.repayments.filter(r=>r.loanId===id).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+ if(!rows.length){doc.setFillColor(248,250,252);doc.rect(14,y,tableW,11,'F');text('No repayment entries found.',18,y+7,9,[100,110,125]);y+=11;}
+ rows.forEach((r,i)=>{let kind=r.kind==='minimum'?'Interest / Charges':'Paid';let desc=clean(r.description||'-');let descLines=doc.splitTextToSize(desc,63);let h=Math.max(10,descLines.length*4+4);pageCheck(h+2);if(y===16)header();doc.setFillColor(i%2?255:245, i%2?255:248, i%2?255:252);doc.rect(14,y,tableW,h,'F');doc.setDrawColor(225,231,238);doc.line(14,y+h,196,y+h);text(dateText(r.date),17,y+6,8,[55,65,80]);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(55,65,80);doc.text(descLines,46,y+6);text(kind,115,y+6,8,r.kind==='minimum'?[160,85,15]:[22,110,70],'bold');text(money(r.amount),193,y+6,8,[35,45,60],'bold');y+=h;});
+ // Summary footer
+ y+=8;pageCheck(34);doc.setFillColor(240,245,251);doc.roundedRect(14,y,182,28,2,2,'F');
+ text('TOTAL PAID',19,y+8,8,[22,110,70],'bold');text(money(regular),19,y+17,10,[22,110,70],'bold');
+ text('INTEREST / CHARGES',78,y+8,8,[160,85,15],'bold');text(money(charges),78,y+17,10,[160,85,15],'bold');
+ text('OUTSTANDING BALANCE',139,y+8,8,[23,54,93],'bold');text(money(bal),139,y+17,10,[23,54,93],'bold');
+ y+=37;
+ if(l.type==='PL'&&Array.isArray(l.schedule)&&l.schedule.length){pageCheck(20);doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(23,54,93);doc.text('EMI SCHEDULE',14,y);y+=6;doc.setFillColor(38,91,145);doc.rect(14,y,182,8,'F');text('INSTALLMENT',18,y+5.5,8,[255,255,255],'bold');text('DUE DATE',80,y+5.5,8,[255,255,255],'bold');text('AMOUNT',193,y+5.5,8,[255,255,255],'bold');y+=8;l.schedule.forEach((sc,i)=>{pageCheck(9);if(y===16){doc.setFillColor(38,91,145);doc.rect(14,y,182,8,'F');text('INSTALLMENT',18,y+5.5,8,[255,255,255],'bold');text('DUE DATE',80,y+5.5,8,[255,255,255],'bold');text('AMOUNT',193,y+5.5,8,[255,255,255],'bold');y+=8;}doc.setFillColor(i%2?255:245,i%2?255:248,i%2?255:252);doc.rect(14,y,182,8,'F');text(String(i+1),18,y+5.5,8);text(dateText(sc.date),80,y+5.5,8);text(money(sc.amount||l.emi),193,y+5.5,8,[35,45,60],'bold');y+=8;});}
+ // Footer on every page
+ const total=doc.getNumberOfPages();for(let i=1;i<=total;i++){doc.setPage(i);doc.setDrawColor(215,223,232);doc.line(14,287,196,287);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(120,130,145);doc.text('Vaibhav Enterprises  |  Loan Statement',14,292);doc.text('Page '+i+' of '+total,196,292,{align:'right'});}
+ doc.save('Loan_'+String(l.party||'Entry').replace(/[^a-z0-9_-]/gi,'_')+'.pdf');
+};
 window.exportLoanPDF=function(){
  const d=read();
  if(!d.loans.length)return alert('Loan नोंदी नाहीत.');
