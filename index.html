@@ -1151,8 +1151,9 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
     <div class="ve-sidebar-heading">TOOLS</div>
     <button class="ve-side-link" type="button" onclick="openContactsDirectory(); closeSidebarOnMobile()">♙ <span>Contacts / VCF</span></button>
     <button class="ve-side-link" onclick="openSignatureModal(); closeSidebarOnMobile()">✍ <span>Signature</span></button>
+    <button class="ve-side-link" type="button" onclick="restoreGoogleSheetsBackup(); closeSidebarOnMobile()">☁ <span>G.Backup</span></button>
     <button class="ve-side-link" onclick="exportToExcel(); closeSidebarOnMobile()">⇩ <span>Export Excel</span></button>
-    <label class="ve-import-label">⇧ <span>Import Excel / JSON</span><input type="file" accept=".xlsx,.json,application/json" onchange="importFromExcel(event)"></label>
+    <label class="ve-import-label">⇧ <span>Import Excel</span><input type="file" accept=".xlsx" onchange="importFromExcel(event)"></label>
   </div>
   <div class="ve-sidebar-footer">Welcome Vaibhav Enterprises</div>
 </aside>
@@ -1176,7 +1177,7 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
     
   <div class="flex gap-2 items-center flex-shrink-0 mt-2 md:mt-0">
     <button onclick="exportToExcel()" class="smallbtn">Export Excel</button>
-    <input type="file" accept=".xlsx,.json,application/json" onchange="importFromExcel(event)" class="text-xs">
+    <input type="file" accept=".xlsx" onchange="importFromExcel(event)" class="text-xs">
   </div>
   
   
@@ -2429,6 +2430,13 @@ function saveData(){
       setSyncBadge(navigator.onLine ? 'SYNC' : 'OFFLINE', 'Local नोंदी Sync होण्याची वाट पाहत आहेत.');
       window.__veLastCloudSaveError = err;
       console.error('Firestore save failed:', err);
+      // Firestore failed: still attempt the Google Sheets backup independently.
+      // The Apps Script rewrites each tab as a full snapshot, so this does not append duplicate rows.
+      if (typeof window.veQueueSheetsBackup === 'function') {
+        window.veQueueSheetsBackup('Firestore save failed; Sheets fallback').catch(sheetErr => {
+          console.error('Google Sheets fallback backup failed:', sheetErr);
+        });
+      }
       return false;
     });
     return window.__veLastCloudSavePromise;
@@ -12810,17 +12818,6 @@ function importFromExcel(e){
   const file = e.target.files && e.target.files[0];
   if(!file) return;
 
-  // Conflict-resolution backups are JSON files; merge their records without deleting current local records.
-  if((file.name||'').toLowerCase().endsWith('.json') || file.type==='application/json'){
-    const jsonReader=new FileReader();
-    jsonReader.onload=async ev=>{try{const imported=JSON.parse(String(ev.target.result||''));const source=imported&&typeof imported==='object'?(imported.DATA||imported.data||imported):null;if(!source||typeof source!=='object'||Array.isArray(source))throw new Error('ही Vaibhav Enterprises JSON Backup फाईल नाही.');
-      const merge=(oldArr,newArr)=>{const map=new Map();(Array.isArray(oldArr)?oldArr:[]).forEach((x,i)=>map.set(String(x?.id||x?.invoiceNo||x?.name||('old-'+i)),x));(Array.isArray(newArr)?newArr:[]).forEach((x,i)=>map.set(String(x?.id||x?.invoiceNo||x?.name||('new-'+i)),x));return Array.from(map.values());};
-      const collections=['invoices','estimates','expenses','payments','paidPayments','orders','measurements','daily','labor','homeExpenses','homeMaterials'];collections.forEach(k=>{if(Array.isArray(source[k]))DATA[k]=merge(DATA[k],source[k]);});
-      DATA.counters={...(DATA.counters||{}),...(source.counters||{})};if(Array.isArray(source.categories))DATA.categories=Array.from(new Set([...(DATA.categories||[]),...source.categories]));
-      await saveData();renderAll();if(typeof renderPaidPayments==='function')renderPaidPayments();if(typeof renderOrders==='function')renderOrders();if(typeof renderVendorPaymentReport==='function')renderVendorPaymentReport();alert('✅ JSON Backup Import Successful\n\nजुन्या आणि Backup मधील नोंदी Merge केल्या आहेत.');
-    }catch(err){console.error('JSON Backup import failed:',err);alert('JSON Import झाले नाही: '+(err.message||err));}finally{e.target.value='';}};jsonReader.readAsText(file);return;
-  }
-
   const reader = new FileReader();
 
   reader.onload = async (evt)=>{
@@ -13699,6 +13696,127 @@ document.addEventListener('DOMContentLoaded',()=>{
   const DOC_PATH = { collection: "apps", docId: "vaibhav_enterprises_data" };
 
   const mainDataDoc = doc(db, DOC_PATH.collection, DOC_PATH.docId);
+
+  // Google Sheets backup mirror. Firestore remains the live app database.
+  const VE_SHEETS_BACKUP_URL = "https://script.google.com/macros/s/AKfycbx2NVv4lKLGLPo2A21O9_Td8IloHw3YpQ8KzgkfrACYuXIq5fM4PbKtBKNhcNKzyEBTkA/exec";
+  const VE_SHEETS_BACKUP_API_KEY = "VE_Enterprises_2026_Backup_7xK9mP42qR8";
+  let veSheetsBackupQueue = Promise.resolve();
+
+  // Manual recovery: restore a saved snapshot from Google Sheets without
+  // immediately writing it back to Firestore. JSONP avoids browser CORS blocks.
+  window.restoreGoogleSheetsBackup = function() {
+    if (!confirm("Google Sheets मधील Backup App मध्ये आणायचा आहे का? सध्याच्या App मधील डेटा बदलला जाईल. आधी Export Backup घ्या.")) return;
+    if (window.__veSheetsRestoreBusy) return;
+    window.__veSheetsRestoreBusy = true;
+    const callbackName = "__veSheetsBackupCallback_" + Date.now();
+    const script = document.createElement("script");
+    let finished = false;
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      try { delete window[callbackName]; } catch(e) { window[callbackName] = undefined; }
+      script.remove();
+      window.__veSheetsRestoreBusy = false;
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      alert("Google Sheets Backup मिळाला नाही. Apps Script मध्ये JSONP callback support जोडून Web App पुन्हा Deploy करा.");
+    }, 25000);
+    window[callbackName] = (result) => {
+      if (finished) return;
+      cleanup();
+      try {
+        if (!result || result.status === "error") throw new Error(result?.message || "Backup वाचता आला नाही.");
+        const restored = result.data && typeof result.data === "object" ? result.data : result;
+        if (!restored || typeof restored !== "object" || !Array.isArray(restored.estimates) && !Array.isArray(restored.expenses) && !Array.isArray(restored.invoices)) {
+          throw new Error("Google Sheets मधील Backup format योग्य नाही.");
+        }
+        const loanRows = Array.isArray(restored.loans) ? restored.loans : [];
+        const loanData = {
+          loans: loanRows.filter(x => x && x.recordType === "Loan").map(({recordType, ...x}) => x),
+          repayments: loanRows.filter(x => x && x.recordType === "Repayment").map(({recordType, ...x}) => x)
+        };
+        const loanOptions = Array.isArray(restored.loanOptions) ? restored.loanOptions : ["PL", "Credit Card", "HL"];
+        const cleanData = {...restored};
+        delete cleanData.loanOptions;
+        cleanData.loans = Array.isArray(cleanData.loans) ? cleanData.loans.filter(x => !x || !x.recordType) : [];
+        DATA = {...DATA, ...cleanData};
+        ["estimates","invoices","expenses","measurements","daily","labor","payments","orders","paidPayments","categories","materials"].forEach(k => {
+          if (!Array.isArray(DATA[k])) DATA[k] = [];
+        });
+        localStorage.setItem(KEY, JSON.stringify(DATA));
+        localStorage.setItem("VE_INDEPENDENT_LOAN_DATA_V1", JSON.stringify(loanData));
+        localStorage.setItem("VE_INDEPENDENT_LOAN_OPTIONS_V1", JSON.stringify(loanOptions));
+        renderAll();
+        if (typeof window.renderLoanPage === "function") window.renderLoanPage();
+
+        // Manual recovery: after loading the Sheets snapshot locally, write it back
+        // to both Firestore documents. Keep the two results separate for clear reporting.
+        Promise.allSettled([
+          typeof window.saveToFirestore === "function"
+            ? window.saveToFirestore()
+            : Promise.reject(new Error("Main Firestore save function अजून उपलब्ध नाही.")),
+          typeof window.veLoanCloudSave === "function"
+            ? window.veLoanCloudSave({...loanData, options: loanOptions})
+            : Promise.reject(new Error("Loan Firestore save function अजून उपलब्ध नाही."))
+        ]).then(results => {
+          const mainOk = results[0].status === "fulfilled" && results[0].value !== false;
+          const loanOk = results[1].status === "fulfilled";
+          if (mainOk && loanOk) {
+            alert("Google Sheets Backup App मध्ये Restore झाला आणि Main + Loan डेटा Firestore मध्ये Save झाला.");
+          } else {
+            const messages = results.map((r, i) => r.status === "rejected"
+              ? (i === 0 ? "Main Firestore: " : "Loan Firestore: ") + (r.reason?.message || r.reason)
+              : (i === 0 && r.value === false ? "Main Firestore Save अयशस्वी." : "")).filter(Boolean);
+            alert("Google Sheets मधील डेटा App मध्ये Restore झाला; पण Firestore Sync पूर्ण झाला नाही.\n" + messages.join("\n") + "\nInternet / Sign In तपासून पुन्हा प्रयत्न करा.");
+          }
+        });
+      } catch(err) {
+        console.error("Google Sheets restore failed:", err);
+        alert("Backup Restore झाले नाही: " + (err.message || err));
+      }
+    };
+    const url = VE_SHEETS_BACKUP_URL + "?action=load&apiKey=" + encodeURIComponent(VE_SHEETS_BACKUP_API_KEY) + "&callback=" + encodeURIComponent(callbackName) + "&_=" + Date.now();
+    script.src = url;
+    script.onerror = () => { cleanup(); alert("Google Sheets शी संपर्क झाला नाही. Apps Script Web App Deploy तपासा."); };
+    document.head.appendChild(script);
+  };
+  function getIndependentLoanBackup_() {
+    let loanData = {loans:[], repayments:[]};
+    let loanOptions = ["PL", "Credit Card", "HL"];
+    try { loanData = JSON.parse(localStorage.getItem("VE_INDEPENDENT_LOAN_DATA_V1") || "{\"loans\":[],\"repayments\":[]}") || loanData; } catch(e) {}
+    try { loanOptions = JSON.parse(localStorage.getItem("VE_INDEPENDENT_LOAN_OPTIONS_V1") || "null") || loanOptions; } catch(e) {}
+    const loanRows = [
+      ...(Array.isArray(loanData.loans) ? loanData.loans.map(x => ({recordType:"Loan", ...x})) : []),
+      ...(Array.isArray(loanData.repayments) ? loanData.repayments.map(x => ({recordType:"Repayment", ...x})) : [])
+    ];
+    return {loanRows, loanOptions};
+  }
+  function queueVeSheetsBackup_(reason) {
+    if (!navigator.onLine) return Promise.resolve(false);
+    const job = veSheetsBackupQueue.then(async () => {
+      const payload = JSON.parse(JSON.stringify(DATA || {}));
+      const loanBackup = getIndependentLoanBackup_();
+      payload.loans = loanBackup.loanRows;
+      payload.loanOptions = loanBackup.loanOptions;
+      const recordKeys = ["estimates","invoices","expenses","measurements","daily","labor","payments","orders","paidPayments","materials","loans"];
+      const hasAppRows = recordKeys.some(k => Array.isArray(payload[k]) && payload[k].length);
+      if (!hasAppRows) return false; // Never clear a populated Sheet with an empty first-run snapshot.
+      await fetch(VE_SHEETS_BACKUP_URL, {
+        method: "POST", mode: "no-cors", redirect: "follow",
+        headers: {"Content-Type":"text/plain;charset=utf-8"},
+        body: JSON.stringify({apiKey: VE_SHEETS_BACKUP_API_KEY, action:"save", data:payload})
+      });
+      console.info("Google Sheets backup request sent:", reason || "app sync");
+      return true;
+    });
+    veSheetsBackupQueue = job.catch(err => { console.error("Google Sheets backup failed:", err); return false; });
+    return job.catch(err => { console.error("Google Sheets backup failed:", err); return false; });
+  }
+  // Expose a controlled fallback for saveData() when Firestore is unavailable.
+  window.veQueueSheetsBackup = reason => queueVeSheetsBackup_(reason || "manual fallback");
+
   let firestoreSaveCount = 0;
   let realtimeUnsubscribe = null;
   let lastRemoteDataJson = "";
@@ -13754,6 +13872,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       setSyncBadge('ONLINE', 'Cloud Sync पूर्ण झाले. Click करून पुन्हा तपासा.');
       window.__veLastCloudSaveError = null;
       console.log(`✅ Firestore save success (${bytes} bytes)`);
+      queueVeSheetsBackup_("main Firestore save");
       return true;
     });
     firestoreWriteQueue = write.catch(err => {
@@ -13914,6 +14033,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const job = loanCloudWriteQueue.then(async () => {
       if (!auth.currentUser) throw new Error('Loan Cloud Sync साठी आधी App मध्ये Sign In करा.');
       await setDoc(loanCloudDoc, snapshot);
+      queueVeSheetsBackup_("Loan Firestore save");
       return true;
     });
     loanCloudWriteQueue = job.catch(err => console.error('Loan Cloud save failed:', err));
@@ -14059,6 +14179,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         try { await window.veLoanCloudLoad(); }
         catch(loanSyncError) { console.error('Loan Cloud initial load failed:', loanSyncError); }
       }
+      // After both Firestore documents have loaded, mirror the current data to Sheets.
+      queueVeSheetsBackup_("app startup after Firestore load");
       if(typeof window.veRunCompanySetup==='function') window.veRunCompanySetup();
       if(typeof renderVendorPaymentReport==='function') renderVendorPaymentReport();
       authInitialized=true;
@@ -15301,7 +15423,6 @@ document.addEventListener('DOMContentLoaded', () => {
   </div>
   <div class="border rounded-xl p-3 mb-4">
     <h3 class="font-bold text-lg mb-2">Add New Loan</h3>
-    <input type="hidden" id="loan-edit-id" value="">
     <div class="grid md:grid-cols-3 gap-2">
       <label>Date<input id="loan-date" type="date" class="w-full p-2 border rounded"></label>
       <label>Loan Type<select id="loan-type" class="w-full p-2 border rounded" onchange="loanTypeChanged()"><option>PL</option><option>Credit Card</option><option>HL</option></select></label>
@@ -15315,7 +15436,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <label class="md:col-span-3">Description<textarea id="loan-description" class="w-full p-2 border rounded" rows="2" placeholder="Loan बद्दल माहिती"></textarea></label>
     </div>
     <div id="loan-calc-preview" class="text-sm font-semibold mt-2"></div>
-    <div class="flex flex-wrap gap-2 mt-3"><button class="smallbtn" id="loan-save-btn" onclick="saveLoanRecord()">💾 Save Loan</button><button class="smallbtn" onclick="loanResetForm()">Clear</button></div>
+    <div class="flex flex-wrap gap-2 mt-3"><button class="smallbtn" onclick="saveLoanRecord()">💾 Save Loan</button><button class="smallbtn" onclick="loanResetForm()">Clear</button></div>
   </div>
   <div class="border rounded-xl p-3 mb-4">
     <h3 class="font-bold text-lg mb-2">Loan Option Manage (+ / −)</h3>
@@ -15324,7 +15445,7 @@ document.addEventListener('DOMContentLoaded', () => {
   <div class="border rounded-xl p-3 mb-4">
     <h3 class="font-bold text-lg mb-2">Repayment / EMI / Minimum Payment</h3>
     <div class="grid md:grid-cols-4 gap-2">
-      <label>Loan<select id="loan-repay-id" class="w-full p-2 border rounded" onchange="loanRepayLoanChanged()"></select></label>
+      <label>Loan<select id="loan-repay-id" class="w-full p-2 border rounded"></select></label>
       <label>Date<input id="loan-repay-date" type="date" class="w-full p-2 border rounded"></label>
       <label>Amount Paid (₹)<input id="loan-repay-amount" type="number" min="0" step="0.01" class="w-full p-2 border rounded"></label>
       <label>Payment Type<select id="loan-repay-kind" class="w-full p-2 border rounded"><option value="regular">Regular Repayment / EMI</option><option value="minimum">Credit Card Minimum (Interest / Charges)</option></select></label>
@@ -15351,30 +15472,28 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function dateNow(){let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 function loanBalance(d,l){let paid=d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0);let base=l.type==='PL'?num(l.emi)*num(l.months):num(l.amount);return Math.max(0,base-paid)}
 function loanCost(d,l){return num(l.fee)+d.repayments.filter(r=>r.loanId===l.id&&r.kind==='minimum').reduce((a,r)=>a+num(r.amount),0)+Math.max(0,num(l.emi)*num(l.months)-num(l.amount))}
-window.loanTypeChanged=function(){let t=$('loan-type').value,cc=t==='Credit Card',hl=t==='HL';$('loan-fee').disabled=cc;$('loan-emi-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-months-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-rate-wrap').style.display=(!cc&&!hl)?'':'none';loanCalcPreview()};
-window.loanRepayLoanChanged=function(){let d=read(),l=d.loans.find(x=>x.id===$('loan-repay-id').value),kind=$('loan-repay-kind');kind.disabled=!l||l.type!=='Credit Card';if(kind.disabled)kind.value='regular';};
+window.loanTypeChanged=function(){let t=$('loan-type').value,cc=t==='Credit Card',hl=t==='HL';$('loan-fee').disabled=cc;$('loan-emi-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-months-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-rate-wrap').style.display=(!cc&&!hl)?'':'none';$('loan-repay-kind').value='regular';$('loan-repay-kind').disabled=!cc;loanCalcPreview()};
 window.loanCalcPreview=function(){let a=num($('loan-amount').value),f=num($('loan-fee').value),e=num($('loan-emi').value),m=num($('loan-months').value);$('loan-calc-preview').textContent=$('loan-type').value==='PL'?`Net Received: ${fmt(a-f)} | Total EMI: ${fmt(e*m)} | Interest + Fee (approx.): ${fmt(Math.max(0,e*m-a)+f)}`:$('loan-type').value==='HL'?`Hand Loan Amount: ${fmt(a)}`:`Credit Card Outstanding: ${fmt(a)}`};
 window.loanAddOption=function(){let v=$('loan-new-option').value.trim();if(!v)return alert('Option नाव लिहा.');let a=opts();if(a.some(x=>x.toLowerCase()===v.toLowerCase()))return alert('हा Option आधीपासून आहे.');a.push(v);localStorage.setItem(OPTKEY,JSON.stringify(a));if(window.veLoanCloudSave)window.veLoanCloudSave({...read(),options:a}).catch(e=>console.error('Loan options sync failed',e));$('loan-new-option').value='';renderLoanPage()};
 window.loanDeleteOption=function(){let v=$('loan-options').value,a=opts();if(['PL','Credit Card','HL'].includes(v))return alert('मूळ Option delete करता येणार नाही.');a=a.filter(x=>x!==v);localStorage.setItem(OPTKEY,JSON.stringify(a));if(window.veLoanCloudSave)window.veLoanCloudSave({...read(),options:a}).catch(e=>console.error('Loan options sync failed',e));renderLoanPage()};
 function refreshOptions(){let a=opts();$('loan-type').innerHTML=a.map(x=>`<option>${esc(x)}</option>`).join('');$('loan-options').innerHTML=a.map(x=>`<option>${esc(x)}</option>`).join('')}
-window.loanResetForm=function(){$('loan-edit-id').value='';$('loan-save-btn').textContent='💾 Save Loan';['loan-party','loan-mobile','loan-amount','loan-fee','loan-emi','loan-description','loan-rate'].forEach(id=>$(id).value='');$('loan-months').value='12';$('loan-date').value=dateNow();$('loan-type').value='PL';loanTypeChanged()};
-window.saveLoanRecord=function(){let type=$('loan-type').value,amount=num($('loan-amount').value),party=$('loan-party').value.trim();if(!amount||!party)return alert('Loan Amount आणि Bank / Person Name आवश्यक आहे.');let fee=num($('loan-fee').value),emi=num($('loan-emi').value),months=num($('loan-months').value);if(type==='PL'&&(!emi||!months))return alert('PL साठी EMI आणि Months भरा.');let d=read(),editId=$('loan-edit-id').value,existing=editId?d.loans.find(x=>x.id===editId):null;let l={...(existing||{}),id:existing?existing.id:'LN-'+Date.now(),date:$('loan-date').value||dateNow(),type,party,mobile:$('loan-mobile').value.trim(),amount,fee,netReceived:amount-fee,emi,months,rate:num($('loan-rate').value),description:$('loan-description').value.trim()};if(existing){d.loans=d.loans.map(x=>x.id===editId?l:x);alert('Loan Entry Update झाली.');}else{d.loans.unshift(l);alert('Loan Entry Save झाली.');}write(d);selectedLoanId=l.id;loanResetForm();renderLoanPage();};
+window.loanResetForm=function(){['loan-party','loan-mobile','loan-amount','loan-fee','loan-emi','loan-description','loan-rate'].forEach(id=>$(id).value='');$('loan-months').value='12';$('loan-date').value=dateNow();$('loan-type').value='PL';loanTypeChanged()};
+window.saveLoanRecord=function(){let type=$('loan-type').value,amount=num($('loan-amount').value),party=$('loan-party').value.trim();if(!amount||!party)return alert('Loan Amount आणि Bank / Person Name आवश्यक आहे.');let fee=num($('loan-fee').value),emi=num($('loan-emi').value),months=num($('loan-months').value);if(type==='PL'&&(!emi||!months))return alert('PL साठी EMI आणि Months भरा.');let l={id:'LN-'+Date.now(),date:$('loan-date').value||dateNow(),type,party,mobile:$('loan-mobile').value.trim(),amount,fee,netReceived:amount-fee,emi,months,rate:num($('loan-rate').value),description:$('loan-description').value.trim()};let d=read();d.loans.unshift(l);write(d);selectedLoanId=l.id;renderLoanPage();alert('Loan Entry Save झाली.');};
 window.saveLoanRepayment=function(){let id=$('loan-repay-id').value,amount=num($('loan-repay-amount').value);if(!id||!amount)return alert('Loan आणि Amount निवडा.');let d=read(),l=d.loans.find(x=>x.id===id);if(!l)return alert('Loan सापडले नाही.');let kind=$('loan-repay-kind').value;if(kind!=='minimum'&&amount>loanBalance(d,l)+0.005)return alert('भरलेली रक्कम बाकी Loan पेक्षा जास्त आहे.');let desc=$('loan-repay-description').value.trim();if(l.type==='PL'&&kind==='regular'&&!desc){let next=d.repayments.filter(x=>x.loanId===id&&x.kind==='regular').length+1;desc='EMI '+next;}let r={id:'LR-'+Date.now(),loanId:id,date:$('loan-repay-date').value||dateNow(),amount,kind,description:desc};d.repayments.unshift(r);write(d);selectedLoanId=id;renderLoanPage();alert('Repayment नोंदवली. ही Paid Payment मध्ये जाणार नाही.');};
 window.renderLoanPage=function(){let d=read();refreshOptions();let total=d.loans.reduce((a,l)=>a+num(l.amount),0),paid=d.repayments.filter(r=>r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0),bal=d.loans.reduce((a,l)=>a+loanBalance(d,l),0),cost=d.loans.reduce((a,l)=>a+loanCost(d,l),0);$('loan-total-taken').textContent=fmt(total);$('loan-total-repaid').textContent=fmt(paid);$('loan-total-balance').textContent=fmt(bal);$('loan-total-cost').textContent=fmt(cost);
-$('loan-list-body').innerHTML=d.loans.map(l=>{let p=d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0);return `<tr><td>${esc(l.date)}</td><td>${esc(l.type)}</td><td>${esc(l.party)}</td><td>${fmt(l.amount)}</td><td>${fmt(l.netReceived)}</td><td>${fmt(p)}</td><td>${fmt(loanBalance(d,l))}</td><td><button class="smallbtn" onclick="selectLoanDetails('${l.id}')">View</button> <button class="smallbtn" title="WhatsApp Message" aria-label="WhatsApp Message" onclick="shareLoanWhatsApp('${l.id}')">${l.type==='HL'?'🟢':'WhatsApp'}</button> <button class="smallbtn" title="Party-wise PDF" onclick="exportSingleLoanPDF('${l.id}')">📄 PDF</button> <button class="smallbtn" onclick="deleteLoanRecord('${l.id}')">Delete</button></td></tr>`}).join('')||'<tr><td colspan="8">Loan नोंदी नाहीत.</td></tr>';
-let sel=d.loans.find(l=>l.id===selectedLoanId)||d.loans[0];selectedLoanId=sel?.id||'';$('loan-repay-id').innerHTML=d.loans.map(l=>`<option value="${l.id}">${esc(l.party)} · ${esc(l.type)} · ${fmt(l.amount)}</option>`).join('');if(sel)$('loan-repay-id').value=sel.id;loanRepayLoanChanged();
+$('loan-list-body').innerHTML=d.loans.map(l=>{let p=d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0);return `<tr><td>${esc(l.date)}</td><td>${esc(l.type)}</td><td>${esc(l.party)}</td><td>${fmt(l.amount)}</td><td>${fmt(l.netReceived)}</td><td>${fmt(p)}</td><td>${fmt(loanBalance(d,l))}</td><td><button class="smallbtn" onclick="selectLoanDetails('${l.id}')">View</button> <button class="smallbtn" title="WhatsApp Message" aria-label="WhatsApp Message" onclick="shareLoanWhatsApp('${l.id}')">${l.type==='HL'?'🟢':'WhatsApp'}</button> <button class="smallbtn" onclick="deleteLoanRecord('${l.id}')">Delete</button></td></tr>`}).join('')||'<tr><td colspan="8">Loan नोंदी नाहीत.</td></tr>';
+let sel=d.loans.find(l=>l.id===selectedLoanId)||d.loans[0];selectedLoanId=sel?.id||'';$('loan-repay-id').innerHTML=d.loans.map(l=>`<option value="${l.id}">${esc(l.party)} · ${esc(l.type)} · ${fmt(l.amount)}</option>`).join('');if(sel)$('loan-repay-id').value=sel.id;
 let rows='';if(sel){$('loan-detail-heading').textContent=`${sel.party} | ${sel.type} | Loan: ${fmt(sel.amount)} | Net Received: ${fmt(sel.netReceived)} | Balance: ${fmt(loanBalance(d,sel))}`;
 if(sel.type==='PL'){let balance=num(sel.amount),dt=new Date((sel.date||dateNow())+'T12:00:00');for(let i=1;i<=num(sel.months);i++){let dd=new Date(dt);dd.setMonth(dd.getMonth()+i);let date=`${String(dd.getDate()).padStart(2,'0')}-${String(dd.getMonth()+1).padStart(2,'0')}-${dd.getFullYear()}`;let actual=d.repayments.find(r=>r.loanId===sel.id&&r.kind==='regular'&&Number(r.description?.match(/EMI\s*(\d+)/i)?.[1])===i);let paidAmount=actual?num(actual.amount):0;balance=Math.max(0,balance-paidAmount);rows+=`<tr><td>${date}</td><td>EMI ${i} · ${actual?'Paid':'Pending'}</td><td>${actual?fmt(paidAmount):fmt(sel.emi)}</td><td>—</td><td>${fmt(balance)}</td><td>${actual?`<button class="smallbtn" onclick="deleteLoanRepayment('${actual.id}')">Delete</button>`:'-'}</td></tr>`}}
 let reps=d.repayments.filter(r=>r.loanId===sel.id).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.id).localeCompare(String(b.id)));if(sel.type==='PL'){let run=num(sel.amount);let history=reps.map(r=>{if(r.kind!=='minimum')run=Math.max(0,run-num(r.amount));return `<tr><td>${esc(r.date)}</td><td>${esc(r.description||'Repayment')}</td><td>${fmt(r.amount)}</td><td>—</td><td>${fmt(run)}</td><td><button class="smallbtn" onclick="deleteLoanRepayment('${r.id}')">Delete</button></td></tr>`}).join('');if(history)rows+='<tr><td colspan="6"><b>Actual EMI / Repayment History</b></td></tr>'+history}else{let run=num(sel.amount);rows=reps.map(r=>{if(r.kind!=='minimum')run=Math.max(0,run-num(r.amount));return `<tr><td>${esc(r.date)}</td><td>${r.kind==='minimum'?'Credit Card Minimum – Interest / Charges':esc(r.description||'Repayment')}</td><td>${fmt(r.amount)}</td><td>${r.kind==='minimum'?fmt(r.amount):'—'}</td><td>${fmt(run)}</td><td><button class="smallbtn" onclick="deleteLoanRepayment('${r.id}')">Delete</button></td></tr>`}).join('')||rows}}
 $('loan-detail-body').innerHTML=rows||'<tr><td colspan="6">या Loan ची नोंद नाही.</td></tr>';
 };
-window.selectLoanDetails=function(id){let l=read().loans.find(x=>x.id===id);if(!l)return;selectedLoanId=id;$('loan-edit-id').value=l.id;$('loan-date').value=l.date||dateNow();$('loan-type').value=l.type||'PL';loanTypeChanged();$('loan-party').value=l.party||'';$('loan-mobile').value=l.mobile||'';$('loan-amount').value=l.amount??'';$('loan-fee').value=l.fee??0;$('loan-emi').value=l.emi??0;$('loan-months').value=l.months??12;$('loan-rate').value=l.rate??0;$('loan-description').value=l.description||'';$('loan-save-btn').textContent='💾 Update Loan';loanCalcPreview();renderLoanPage();$('loan-edit-id').value=l.id;$('loan-save-btn').textContent='💾 Update Loan';$('loan-date').scrollIntoView({behavior:'smooth',block:'center'});};
+window.selectLoanDetails=function(id){selectedLoanId=id;renderLoanPage()};
 window.deleteLoanRecord=function(id){if(!confirm('हा Loan आणि त्याच्या repayment नोंदी delete करायच्या?'))return;let d=read();d.loans=d.loans.filter(l=>l.id!==id);d.repayments=d.repayments.filter(r=>r.loanId!==id);write(d);selectedLoanId='';renderLoanPage()};
 window.deleteLoanRepayment=function(id){if(!confirm('ही repayment entry delete करायची?'))return;let d=read();d.repayments=d.repayments.filter(r=>r.id!==id);write(d);renderLoanPage()};
 function wa(msg,mobile){let n=String(mobile||'').replace(/\D/g,'');if(n.length===10)n='91'+n;window.open('https://wa.me/'+n+'?text='+encodeURIComponent(msg),'_blank')}
-window.shareLoanWhatsApp=function(id){let d=read(),l=d.loans.find(x=>x.id===id);if(!l)return;let msg;if(l.type==='HL'){let reps=d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.id).localeCompare(String(b.id)));let paid=0;msg=`Loan Entry\nDate: ${l.date}\nAmount: | ${fmt(l.amount)} | Receive`;reps.forEach(r=>{paid+=num(r.amount);msg+=`\n${r.date||''} | ${fmt(r.amount)} | Paid`;});let balance=Math.max(0,num(l.amount)-paid),balanceDate=reps.length?reps[reps.length-1].date:l.date;msg+=`\n${balanceDate||''} | ${fmt(balance)} | Balance\n\nThank you\nVaibhav Enterprises`;}else{msg=`Loan Entry\nDate: ${l.date}\nType: ${l.type}\nFrom: ${l.party}\nLoan Amount: ${fmt(l.amount)}\nNet Received: ${fmt(l.netReceived)}`;if(num(l.fee)>0)msg+=`\nProcessing Fee: ${fmt(l.fee)}`;if(num(l.emi)>0)msg+=`\nMonthly EMI: ${fmt(l.emi)}`;if(l.months)msg+=`\nMonths: ${l.months}`;if(l.description)msg+=`\nDescription: ${l.description}`;msg+='\nVaibhav Enterprises';}wa(msg,l.mobile)};
+window.shareLoanWhatsApp=function(id){let l=read().loans.find(x=>x.id===id);if(!l)return;let msg=`Loan Entry\nDate: ${l.date}\nType: ${l.type}\nFrom: ${l.party}\nLoan Amount: ${fmt(l.amount)}\nNet Received: ${fmt(l.netReceived)}`;if(l.type!=='HL'){if(num(l.fee)>0)msg+=`\nProcessing Fee: ${fmt(l.fee)}`;if(num(l.emi)>0)msg+=`\nMonthly EMI: ${fmt(l.emi)}`;if(l.months)msg+=`\nMonths: ${l.months}`;if(l.description)msg+=`\nDescription: ${l.description}`;}else if(l.months)msg+=`\nMonths: ${l.months}`;msg+='\nVaibhav Enterprises';wa(msg,l.mobile)};
 window.shareLoanRepaymentWhatsApp=function(){let d=read(),l=d.loans.find(x=>x.id===$('loan-repay-id').value);if(!l)return alert('Loan निवडा.');let a=num($('loan-repay-amount').value);if(!a)return alert('Amount भरा.');wa(`Loan Repayment Update\nName: ${l.party}\nDate: ${$('loan-repay-date').value||dateNow()}\nAmount: ${fmt(a)}\nType: ${$('loan-repay-kind').value==='minimum'?'Credit Card Minimum / Interest':'Repayment'}\nDescription: ${$('loan-repay-description').value||'-'}\nVaibhav Enterprises`,l.mobile)};
-window.exportSingleLoanPDF=function(id){const d=read(),l=d.loans.find(x=>x.id===id);if(!l)return alert('Loan सापडले नाही.');if(!window.jspdf?.jsPDF)return alert('PDF library load झाली नाही.');const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'}),money=v=>'Rs. '+num(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});let y=18;doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text('VAIBHAV ENTERPRISES',105,y,{align:'center'});y+=10;doc.setFontSize(13);doc.text('LOAN STATEMENT',105,y,{align:'center'});y+=12;doc.setFont('helvetica','normal');doc.setFontSize(10);[['Loan Date',l.date],['Type',l.type],['Bank / Person',l.party],['Mobile',l.mobile||'-'],['Loan Amount',money(l.amount)],['Net Received',money(l.netReceived)],['Total Paid',money(d.repayments.filter(r=>r.loanId===l.id&&r.kind!=='minimum').reduce((a,r)=>a+num(r.amount),0))],['Balance',money(loanBalance(d,l))],['Description',l.description||'-']].forEach(([k,v])=>{doc.text(String(k)+':',15,y);doc.text(String(v??'-'),65,y);y+=7;});y+=5;doc.setFont('helvetica','bold');doc.text('Repayment History',15,y);y+=7;doc.setFontSize(9);doc.text('Date',15,y);doc.text('Details',55,y);doc.text('Amount',145,y);doc.text('Balance',185,y);y+=3;doc.line(15,y,195,y);y+=7;doc.setFont('helvetica','normal');let run=num(l.amount);d.repayments.filter(r=>r.loanId===l.id).sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(r=>{if(y>275){doc.addPage();y=18;}if(r.kind!=='minimum')run=Math.max(0,run-num(r.amount));doc.text(String(r.date||''),15,y);doc.text(String(r.description||(r.kind==='minimum'?'Interest / Charges':'Paid')).slice(0,38),55,y);doc.text(money(r.amount),145,y);doc.text(money(run),185,y);y+=7;});doc.save('Loan_'+String(l.party||'Party').replace(/[^a-z0-9_-]/gi,'_')+'_Statement.pdf');};
 window.exportLoanPDF=function(){
  const d=read();
  if(!d.loans.length)return alert('Loan नोंदी नाहीत.');
