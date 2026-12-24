@@ -2662,6 +2662,9 @@ function renderHExpenses() {
     records.push({id:'IN-'+(p.id || `${p.invoiceNo||'NA'}-${p.date||''}-${i}`),source:'ve-in',date:p.date||'',name:p.client||p.name||'—',invoice:p.invoiceNo||'—',bank:p.bank||'Cash',particular:p.note||p.work||'Payment In',credit,debit:0,type:'in'});
   });
   // Work Expenses are shown as H. Expenses Debit (bank-wise).
+  // The same saved item can exist in both synced and manually saved expense rows;
+  // show/count that identical item only once without deleting source records.
+  const seenWorkExpenseKeys = new Set();
   (DATA.expenses || []).forEach((exp, i) => {
     const dates = String(exp.date || '').split(',').map(v => v.trim());
     const names = String(exp.name || '').split(',').map(v => v.trim());
@@ -2672,6 +2675,9 @@ function renderHExpenses() {
     dates.forEach((date, j) => {
       const debit = (parseFloat(quantities[j]) || 0) * (parseFloat(rates[j]) || 0);
       if (debit <= 0) return;
+      const workKey = [String(exp.invoiceNo||'').trim().toLowerCase(), String(date||'').trim(), String(names[j]||'').trim().toLowerCase(), String(categories[j]||'').trim().toLowerCase(), String(expenseBankAt(exp,j)||'').trim().toLowerCase(), Number(quantities[j])||0, String(units[j]||'').trim().toLowerCase(), Number(rates[j])||0, debit].join('|');
+      if (seenWorkExpenseKeys.has(workKey)) return;
+      seenWorkExpenseKeys.add(workKey);
       records.push({
         id:'WORK-'+(exp.id || `${exp.invoiceNo||'NA'}-${date}-${j}`),
         source:'work-expense', date, name:names[j] || 'Work Expense',
@@ -3179,86 +3185,107 @@ function updateHomeSummary(invoiceId = "") {
 function renderHomePaidShortcuts() {
   const box = el('home-paid-shortcuts-list');
   if (!box) return;
-  const rows = Array.isArray(DATA.paidPayments) ? DATA.paidPayments : [];
-  const grouped = new Map();
-  rows.forEach(p => {
-    const name = String(p.name || p.client || '—').trim();
-    const invoice = String(p.invoiceNo || 'N/A').trim();
-    const key = invoice + '|' + name.toLowerCase();
-    if (!grouped.has(key)) grouped.set(key, {name, invoice, partyType:p.partyType||'Other', contact:p.contact||'', total:0, count:0, lastDate:'', payments:[], orderIds:[]});
-    const g = grouped.get(key);
-    g.total += Number(p.amount) || 0; g.count++; g.payments.push(p); if (p.orderId && p.orderId !== 'N/A' && !g.orderIds.includes(String(p.orderId))) g.orderIds.push(String(p.orderId));
-    if (String(p.date||'') > g.lastDate) g.lastDate = String(p.date||'');
-  });
-  // Home Quick View follows the same Paid cutoff as the Paid Payment Balance Report.
-  // Entries through 13-12-2026 are treated as fully Paid for display only.
-  const paidCutoff = new Date(2026, 11, 13);
-  const reportDate = value => {
+
+  // Quick Balance ची नवीन सुरुवात 01-12-2026 पासून.
+  // त्यापूर्वीच्या नोंदी/इतिहास DATA मधून delete किंवा edit केले जात नाहीत.
+  const QUICK_BALANCE_START = new Date(2026, 11, 1);
+  const toDate = value => {
     if (!value) return null;
     const raw = String(value).trim();
     let m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
     if (m) return new Date(Number(m[3]), Number(m[2])-1, Number(m[1]));
-    m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
     if (m) return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]));
     const d = new Date(raw);
     return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
   };
-  const isAfterPaidCutoff = value => { const d=reportDate(value); return !!d && d>paidCutoff; };
-  const settled = g => {
-    // Business rule: every saved payment dated through 13-12-2026 is considered fully paid.
-    // Hide these legacy groups even when their invoice/order link is N/A or the bill lookup fails.
-    if (g.payments && g.payments.length && g.payments.every(p => { const d=reportDate(p.date); return !!d && d<=paidCutoff; })) return true;
-    const norm = v => String(v||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
-    const target = norm(String(g.name||'').replace(/\s*\(self\)\s*$/i,''));
-    let bill = 0, legacyPaid = 0, attendancePaid = 0;
-    (DATA.orders||[]).filter(o => String(o.invoiceId||o.invoiceNo||'') === g.invoice && (g.orderIds.includes(String(o.id||'')) || norm(String(o.merchantName||o.name||'').replace(/\s*\(self\)\s*$/i,'')) === target))
-      .forEach(o => { bill += (o.items||[]).reduce((sum,it)=>sum+(Number(it.amount)||0),0); });
-    (DATA.expenses||[]).filter(e => String(e.invoiceNo||'') === g.invoice && !e.orderId).forEach(e => {
-      const names=String(e.name||'').split(',').map(x=>x.trim());
-      const dates=String(e.date||'').split(',').map(x=>x.trim());
-      const qtys=String(e.quantity||'').split(',').map(x=>x.trim());
-      const rates=String(e.rate||'').split(',').map(x=>x.trim());
-      names.forEach((n,i)=>{ if(norm(n)===target) { const amount=(Number(qtys[i])||0)*(Number(rates[i])||0); bill+=amount; const d=reportDate(dates[i]||e.date); if(d && d<=paidCutoff) legacyPaid+=amount; } });
-    });
-    (DATA.labor||[]).filter(l => String(l.invno||'') === g.invoice && norm(l.name) === target).forEach(l => {
-      bill=Math.max(bill,Number(l.totalPay)||0);
-      (l.days||[]).forEach(d=>{ if(isAfterPaidCutoff(d.date)) attendancePaid+=(Number(d.advance)||0); });
-    });
-    // Manual Paid Payment history dated on/before 13-12-2026 is also treated as settled.
-    // Previously only old Expense rows were counted here, so an old manual payment
-    // (e.g. Swami Samarth Traders paid on 30-10-2026) was ignored by Home Quick View.
-    const manualPaidThroughCutoff = rows.filter(p =>
-      String(p.invoiceNo||'N/A').trim()===g.invoice &&
-      norm(p.name||p.client)===target &&
-      !isAfterPaidCutoff(p.date)
-    ).reduce((sum,p)=>sum+(Number(p.amount)||0),0);
-    const postCutoffPaid = rows.filter(p => String(p.invoiceNo||'N/A').trim()===g.invoice && norm(p.name||p.client)===target && isAfterPaidCutoff(p.date)).reduce((sum,p)=>sum+(Number(p.amount)||0),0);
-    const paid = Math.min(bill, legacyPaid + manualPaidThroughCutoff + postCutoffPaid + attendancePaid);
-    g.balance = bill > 0 ? Math.max(0, bill - paid) : g.total;
-    // If bill details are unavailable, do not hide a record based only on its payment total.
-    return bill > 0 && paid >= bill - 0.009;
+  const isNew = value => { const d = toDate(value); return !!d && d >= QUICK_BALANCE_START; };
+  const norm = value => String(value || '').trim().toLowerCase().replace(/\s*\(self\)\s*$/i, '').replace(/[^a-z0-9]/g, '');
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const groups = new Map();
+  const makeKey = (invoice, name, type) => `${String(invoice || 'N/A').trim()}|${norm(name)}|${String(type || 'Other').toLowerCase()}`;
+  const getGroup = (invoice, name, type, contact) => {
+    if (!name) return null;
+    const key = makeKey(invoice, name, type);
+    if (!groups.has(key)) groups.set(key, {key, invoice:String(invoice || 'N/A').trim(), name:String(name).trim(), partyType:type || 'Other', contact:contact || '', bill:0, manualPaid:0, attendanceAdvance:0, count:0, lastDate:''});
+    const g = groups.get(key);
+    if (contact && !g.contact) g.contact = contact;
+    return g;
   };
-  const list = [...grouped.values()].filter(g => !settled(g)).sort((a,b)=>b.lastDate.localeCompare(a.lastDate)).slice(0,6);
-  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const paidHtml = list.map(g => `<button type="button" class="w-full text-left p-2 rounded-lg" style="background:#223247;border:1px solid #3b526b" onclick="openHomePaidEntry('${esc(g.invoice)}','${esc(g.name)}','${esc(g.partyType)}','${esc(g.contact)}')"><span class="font-semibold">${esc(g.name)}</span> <span class="text-gray-400">(${esc(g.partyType)})</span><span class="float-right font-bold text-green-300">₹${(g.balance ?? g.total).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><div class="text-xs text-gray-400 mt-1">Invoice: ${esc(g.invoice)} · ${g.count} payment(s) · Latest: ${esc(g.lastDate)} · Click to open Paid Payment</div></button>`).join('');
+  const updateDate = (g, date) => { if (String(date || '') > g.lastDate) g.lastDate = String(date || ''); };
 
-  // Labor Attendance balances are shown as view-only shortcuts. A fully paid
-  // attendance record is omitted; clicking opens that exact saved attendance.
-  const laborRows = (DATA.labor || []).filter(l => {
-    const balance = Number(l.balance ?? ((Number(l.totalDays)||0) * (Number(l.rate)||0) - (Number(l.totalAdvance)||0)));
-    return balance > 0.009;
+  // 1) Orders: फक्त 01-12-2026 किंवा त्यानंतरच्या item dates.
+  (DATA.orders || []).filter(o => !['cancelled','returned','deleted'].includes(String(o.status || '').toLowerCase())).forEach(o => {
+    const invoice = o.invoiceId || o.invoiceNo || 'N/A';
+    (o.items || []).forEach(it => {
+      const date = it.itemDate || it.date || o.date || '';
+      if (!isNew(date) || !it.part) return;
+      const g = getGroup(invoice, o.merchantName || o.name || it.part, 'Merchant', o.merchantContact || o.contact || '');
+      if (!g) return;
+      const amount = Number(it.amount) || ((Number(it.qty) || 0) * (Number(it.rate) || 0));
+      g.bill += amount;
+      updateDate(g, date);
+    });
   });
-  const laborHtml = laborRows.map(l => {
-    const invoice = String(l.invno || 'N/A');
-    const invoiceRecord = (DATA.invoices || []).find(inv => String(inv.id || inv.invoiceNo || '') === invoice);
-    const client = l.client || invoiceRecord?.client || '—';
-    const totalDays = Number(l.totalDays) || 0;
-    const totalAdvance = Number(l.totalAdvance) || 0;
-    const balance = Math.max(0, Number(l.balance ?? (totalDays * (Number(l.rate)||0) - totalAdvance)));
-    return `<button type="button" class="w-full text-left p-2 rounded-lg" style="background:#223247;border:1px solid #3b526b" onclick="openHomeLaborBalanceEntry('${esc(l.id)}')"><span class="font-semibold">${esc(l.name || 'Labor')}</span> <span class="text-gray-400">(Labor)</span><span class="float-right font-bold text-green-300">₹${balance.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><div class="text-xs text-gray-300 mt-1">Invoice: ${esc(invoice)} · ${esc(client)} · Category: ${esc(l.category || 'Labor')}</div><div class="text-xs text-gray-400 mt-1">Total Days: ${totalDays} · Total Advance: ₹${totalAdvance.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})} · Balance: ₹${balance.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})} · Click to open Labor Attendance</div></button>`;
+
+  // 2) Manual Expenses: Order-linked आणि Labor Attendance auto rows पुन्हा जोडू नयेत.
+  (DATA.expenses || []).filter(e => !e.orderId && e.source !== 'order' && e.source !== 'labor-attendance').forEach(e => {
+    const dates = String(e.date || '').split(',').map(x => x.trim());
+    const names = String(e.name || '').split(',').map(x => x.trim());
+    const cats = String(e.category || '').split(',').map(x => x.trim());
+    const qtys = String(e.quantity || '').split(',').map(x => x.trim());
+    const rates = String(e.rate || '').split(',').map(x => x.trim());
+    names.forEach((name, i) => {
+      const date = dates[i] || e.date || '';
+      if (!name || !isNew(date)) return;
+      const category = cats[i] || 'Other';
+      const low = category.toLowerCase();
+      const type = /labor|मजूर|कामगार/.test(low) ? 'Labor' : (/contractor|rcc|electrical|plumbing|painting|civil/.test(low) ? 'Contractor' : 'Other');
+      const g = getGroup(e.invoiceNo || 'N/A', name, type, e.contact || '');
+      if (!g) return;
+      g.bill += (Number(qtys[i]) || 0) * (Number(rates[i]) || 0);
+      updateDate(g, date);
+    });
+  });
+
+  // 3) Labor Attendance: 01-12-2026 नंतरचे दिवसच; जुने दिवस carry-forward नाहीत.
+  const dayUnits = status => ({P:1, PP:2, P1Q:1.25, P1H:1.5, H:0.5}[String(status || '').toUpperCase()] || 0);
+  (DATA.labor || []).forEach(l => {
+    const days = (l.days || []).filter(d => isNew(d.date));
+    if (!days.length) return;
+    const g = getGroup(l.invno || 'N/A', l.name, 'Labor', '');
+    if (!g) return;
+    const newWages = days.reduce((sum, d) => sum + (Number(l.rate) || 0) * dayUnits(d.status), 0);
+    // Attendance हा Labor wage bill चा स्रोत आहे; त्याच व्यक्तीची auto Expense row पुन्हा जोडत नाही.
+    g.bill = Math.max(g.bill, newWages);
+    g.attendanceAdvance += days.reduce((sum, d) => sum + (Number(d.advance) || 0), 0);
+    g.laborId = l.id;
+    days.forEach(d => updateDate(g, d.date));
+  });
+
+  // 4) Paid Payment: फक्त नवीन कालावधीतील प्रत्यक्ष नोंदी.
+  (DATA.paidPayments || []).filter(p => isNew(p.date)).forEach(p => {
+    const g = getGroup(p.invoiceNo || 'N/A', p.name || p.client, p.partyType || 'Other', p.contact || '');
+    if (!g) return;
+    g.manualPaid += Number(p.amount) || 0;
+    g.count++;
+    updateDate(g, p.date);
+  });
+
+  const list = [...groups.values()].map(g => {
+    // Labor Attendance advance आणि Paid Payment मध्ये तीच advance नोंद असल्यास दुहेरी वजावट नको.
+    const paid = g.partyType === 'Labor' ? Math.max(g.manualPaid, g.attendanceAdvance) : g.manualPaid;
+    g.balance = Math.max(0, g.bill - paid);
+    return g;
+  }).filter(g => g.balance > 0.009).sort((a,b) => b.lastDate.localeCompare(a.lastDate)).slice(0, 6);
+
+  const paidHtml = list.map(g => {
+    const click = g.partyType === 'Labor' && g.laborId
+      ? `openHomeLaborBalanceEntry('${esc(g.laborId)}')`
+      : `openHomePaidEntry('${esc(g.invoice)}','${esc(g.name)}','${esc(g.partyType)}','${esc(g.contact)}')`;
+    return `<button type="button" class="w-full text-left p-2 rounded-lg" style="background:#223247;border:1px solid #3b526b" onclick="${click}"><span class="font-semibold">${esc(g.name)}</span> <span class="text-gray-400">(${esc(g.partyType)})</span><span class="float-right font-bold text-green-300">₹${g.balance.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><div class="text-xs text-gray-400 mt-1">Invoice: ${esc(g.invoice)} · ${g.count} new Paid Payment(s) · From: 01-12-2026 · Click to open</div></button>`;
   }).join('');
-  box.innerHTML = paidHtml + laborHtml;
-  if (!paidHtml && !laborHtml) box.innerHTML = '<span class="text-gray-400">बाकी Balance Payment नोंदी उपलब्ध नाहीत.</span>';
+  box.innerHTML = paidHtml || '<span class="text-gray-400">01-12-2026 पासून बाकी Balance Payment नोंदी उपलब्ध नाहीत.</span>';
 }
 
 function openHomeLaborBalanceEntry(id) {
@@ -10996,7 +11023,9 @@ function renderDailyActivity(selectedDate) {
   });
 
   // Work Expenses (regular project/site Expenses), matched item-by-item by date.
+  // Identical expense items saved twice are displayed and totalled once only.
   const workExpenseRows = [];
+  const seenDailyWorkExpenseKeys = new Set();
   (DATA.expenses || []).forEach(exp => {
     const dates = String(exp.date || '').split(',').map(v => v.trim());
     const names = String(exp.name || '').split(',').map(v => v.trim());
@@ -11011,6 +11040,10 @@ function renderDailyActivity(selectedDate) {
       const rate = parseFloat(rates[i]) || 0;
       const amount = qty * rate;
       if (amount <= 0) return;
+      const bank = expenseBankAt(exp, i) || 'Cash';
+      const duplicateKey = [String(exp.invoiceNo||'').trim().toLowerCase(), normalizeActivityDate(date), String(categories[i]||'').trim().toLowerCase(), String(names[i]||'').trim().toLowerCase(), String(bank).trim().toLowerCase(), qty, String(units[i]||'').trim().toLowerCase(), rate, amount].join('|');
+      if (seenDailyWorkExpenseKeys.has(duplicateKey)) return;
+      seenDailyWorkExpenseKeys.add(duplicateKey);
       workExpenseRows.push({
         amount,
         orderId: exp.orderId ? String(exp.orderId) : '',
@@ -11020,16 +11053,10 @@ function renderDailyActivity(selectedDate) {
   });
   const workExpenseTotal = workExpenseRows.reduce((sum, r) => sum + r.amount, 0);
 
-  // Order-linked merchant payments are shown for reference, but when the same
-  // order's item-wise Expenses are visible for this date, do not count the
-  // merchant payment again in Payment Out. The item-wise amounts are the total.
+  // Payment Out counts actual Paid Payment transactions and manual H. Expenses debits.
+  // Work Expenses are payable/work-cost records, not proof that money was paid.
   const paid = (DATA.paidPayments || []).filter(p => normalizeActivityDate(p.date) === selectedDateKey);
-  const orderIdsWithVisibleExpenses = new Set(workExpenseRows.map(r => r.orderId).filter(Boolean));
-  const paidTotal = paid.reduce((sum, p) => {
-    const orderId = String(p.orderId || '').trim();
-    const alreadyCountedAsItems = orderId && orderId !== 'N/A' && orderIdsWithVisibleExpenses.has(orderId);
-    return sum + (alreadyCountedAsItems ? 0 : (parseFloat(p.amount) || 0));
-  }, 0);
+  const paidTotal = paid.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
 
   // Display one Order/merchant payment line. Exact duplicate imported rows are
   // ignored; separate genuine payment transactions are still added together.
@@ -11056,10 +11083,9 @@ function renderDailyActivity(selectedDate) {
 
   sections.push({
     title: 'Payment Out',
-    total: paidTotal + workExpenseTotal + homeDebit,
+    total: paidTotal + homeDebit,
     rows: [
       ...paidDisplayRows,
-      ...workExpenseRows.map(r => r.text),
       ...homeCashRows.filter(isHomeDebit).map(r => `${r.bank || 'Cash'} | ${r.description || 'H. Expenses Debit'} | ${moneyText(r.amount)}`)
     ]
   });
@@ -11074,7 +11100,7 @@ function renderDailyActivity(selectedDate) {
   sections.push({
     title: 'H. Expenses',
     total: null,
-    summary: `Credit: ${moneyText(homeCredit)} | Debit: ${moneyText(homeDebit + workExpenseTotal)}`,
+    summary: `Credit: ${moneyText(homeCredit + receivedTotal)} | Debit: ${moneyText(homeDebit + workExpenseTotal)}`,
     rows: [
       ...homeExpenseRows.map(r => `${r.bank || ''} | ${isHomeCredit(r) ? 'Credit' : isHomeDebit(r) ? 'Debit' : 'Entry'} | ${r.description || (r.transferId ? 'Bank Transfer' : 'Home Expense')} | ${moneyText(r.amount)}`),
       ...received.map(p => `${p.bank || 'Cash'} | ${p.client || p.name || 'Customer'} | ${p.note || p.work || 'Payment In'} | ${moneyText(p.received)}`),
