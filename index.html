@@ -7158,161 +7158,83 @@ function calculateExpenseAmount(input) {
 function saveExpenses() {
   const invoiceNo = el("exp-invoice-select").value;
   if (!invoiceNo) return alert("Please select an Invoice No.");
-    
-   // सध्या फिल्टरमध्ये असलेली तारीख आणि कॅटेगरी मिळवा
-  const selDate = el("exp-filter-date").value;
-  const selCat = el("exp-filter-category") ? el("exp-filter-category").value : "";
 
-   
+  const selDate = el("exp-filter-date")?.value || "";
+  const selCat = el("exp-filter-category")?.value || "";
+  const items = [];
 
-// 🔒 SMART BLOCK FOR ALL CATEGORY VIEW
-if (!selDate && !selCat) {
-
-  const existing = DATA.expenses.find(e => e.invoiceNo === invoiceNo);
-
-  if (existing) {
-
-    // 🔎 check: user added any NEW row?
-    let hasNewEntry = false;
-
-    document.querySelectorAll("#exp-rows .expense-row").forEach(row => {
-      const name = row.querySelector(".exp-name").value.trim();
-      const amount = parseFloat(row.querySelector(".exp-amount").value) || 0;
-
-      // new row has data → allow save
-      if (name && amount > 0) {
-        hasNewEntry = true;
-      }
-    });
-
-    // ❌ only block if NO new entry
-    if (!hasNewEntry) {
-      alert("ℹ️ All Category view मधून थेट Save करू नका. New entry add करा किंवा filter वापरा.");
-      return;
-    }
-  }
-}
-
-
-
-  let items = [];
   document.querySelectorAll("#exp-rows .expense-row").forEach(row => {
-    const name = row.querySelector(".exp-name").value
-  .replace(/,/g, " ")   // comma काढून space
-  .replace(/\s+/g, " ") // extra space fix
-  .trim();
-    const qty  = row.querySelector(".exp-qty").value.trim();
-    const unit = row.querySelector(".exp-unit").value.trim();
-    const rate = row.querySelector(".exp-rate").value.trim();
-    const amount = parseFloat(row.querySelector(".exp-amount").value) || 0;
-    const category = row.querySelector(".exp-cat").value.trim();
-    const bank = row.querySelector(".exp-bank")?.value || 'Cash';
-    const date = row.querySelector(".exp-date").value;
-
-    if (name && amount > 0 && date) {
-      items.push({ date, category, name, qty, unit, rate, amount, bank });
-    }
+    const name = row.querySelector(".exp-name")?.value.trim().replace(/,/g, " ").replace(/\s+/g, " ");
+    const qty = row.querySelector(".exp-qty")?.value.trim() || "1";
+    const unit = row.querySelector(".exp-unit")?.value.trim() || "";
+    const rate = row.querySelector(".exp-rate")?.value.trim() || "0";
+    const amount = parseFloat(row.querySelector(".exp-amount")?.value) || 0;
+    const category = row.querySelector(".exp-cat")?.value.trim() || "Other";
+    const bank = row.querySelector(".exp-bank")?.value || "Cash";
+    const date = row.querySelector(".exp-date")?.value || "";
+    if (name && amount > 0 && date) items.push({date, category, name, qty, unit, rate, amount, bank});
   });
 
-  /* 🔴 Validation */
-  if (items.length === 0 && !selDate) {
-    alert("Please add at least one expense item.");
-    return;
-  }
+  if (!items.length) return alert("Please add at least one expense item.");
 
-  const existing = getInvoiceExpenseAggregate(invoiceNo);
+  // Order मधील auto-generated records स्वतंत्र ठेवा; Manual save ने ते overwrite होऊ नयेत.
+  const allRecords = (DATA.expenses || []).filter(e => String(e.invoiceNo || "") === String(invoiceNo));
+  const manualRecords = allRecords.filter(e => e.source !== "order");
+  let kept = [];
 
-  if (existing) {
-    // १. जुन्या डेटाचे तुकडे करा
-    const oldDates = existing.date.split(",").map(s => s.trim());
-    const oldNames = existing.name.split(",").map(s => s.trim());
-    const oldQtys  = existing.quantity.split(",").map(s => s.trim());
-    const oldUnits = existing.unit.split(",").map(s => s.trim());
-    const oldRates = existing.rate.split(",").map(s => s.trim());
-    const oldCats  = existing.category.split(",").map(s => s.trim());
-    const oldBanks = String(existing.bank || '').split(",").map(s => s.trim());
-
-    let keptData = [];
-
-    // २. फिल्टर लावलेला असताना, फक्त तोच डेटा वगळा जो आपण आता टेबलमध्ये एडिट केलाय
-    // बाकीच्या तारखांचा किंवा कॅटेगरीचा डेटा 'As It Is' ठेवा (Double होणार नाही)
-    oldDates.forEach((d, i) => {
-      let isMatched = false;
-      
-      if (selDate && selCat) {
-        if (d === selDate && oldCats[i] === selCat) isMatched = true;
-      } else if (selDate) {
-        if (d === selDate) isMatched = true;
-      } else if (selCat) {
-        if (oldCats[i] === selCat) isMatched = true;
-      }
-
-      if (!isMatched) {
-        keptData.push({
-          date: d, name: oldNames[i], qty: oldQtys[i], 
-          unit: oldUnits[i], rate: oldRates[i], category: oldCats[i], bank: oldBanks[i] || 'Cash'
-        });
-      }
+  manualRecords.forEach(rec => {
+    const dates = String(rec.date || "").split(",").map(x => x.trim());
+    const names = String(rec.name || "").split(",").map(x => x.trim());
+    const cats = String(rec.category || "").split(",").map(x => x.trim());
+    const qtys = String(rec.quantity || "").split(",").map(x => x.trim());
+    const units = String(rec.unit || "").split(",").map(x => x.trim());
+    const rates = String(rec.rate || "").split(",").map(x => x.trim());
+    const banks = String(rec.bank || "").split(",").map(x => x.trim());
+    names.forEach((name, i) => {
+      if (!name) return;
+      const d = dates[i] || dates[0] || "";
+      const c = cats[i] || cats[0] || "Other";
+      const isEdited = (!selDate && !selCat) || (( !selDate || d === selDate) && (!selCat || c === selCat));
+      if (!isEdited) kept.push({date:d, name, category:c, qty:qtys[i]||"1", unit:units[i]||"", rate:rates[i]||"0", bank:banks[i]||"Cash"});
     });
+  });
 
-    // ३. जुना राहिलेला डेटा आणि टेबलमधील नवीन डेटा एकत्र करा
-    let merged = [...keptData, ...items];
-    merged = sortItemsByDate(merged);
+  const merged = sortItemsByDate([...kept, ...items]);
+  // फक्त जुने Manual records replace करा. Order source records जसेच्या तसे राहतील.
+  DATA.expenses = (DATA.expenses || []).filter(e => !(String(e.invoiceNo || "") === String(invoiceNo) && e.source !== "order"));
 
-    if (merged.length === 0) {
-      replaceInvoiceExpenseGroup(invoiceNo, null);
-      alert("✅ Expense Record Removed");
-    } else {
-      existing.date     = merged.map(i => i.date).join(", ");
-      existing.name     = merged.map(i => i.name).join(", ");
-      existing.quantity = merged.map(i => i.qty).join(", ");
-      existing.unit     = merged.map(i => i.unit).join(", ");
-      existing.rate     = merged.map(i => i.rate).join(", ");
-      existing.category = merged.map(i => i.category).join(", ");
-      existing.bank     = merged.map(i => i.bank || 'Cash').join(", ");
-      existing.amount   = merged.reduce((s, i) => s + (parseFloat(i.rate) * parseFloat(i.qty) || 0), 0).toFixed(2);
-      replaceInvoiceExpenseGroup(invoiceNo, existing);
-      alert("✅ Expenses Updated Successfully");
-    }
-  } else {
-    // नवीन Invoice साठी पहिलीच एन्ट्री
+  if (merged.length) {
     DATA.counters.exp = DATA.counters.exp || 0;
-    DATA.counters.exp++;
-
-    DATA.expenses.push({
-      id: "EXP-" + String(DATA.counters.exp).padStart(6, "0"),
+    const oldManual = manualRecords[0];
+    const rec = {
+      id: oldManual?.id || "EXP-" + String(++DATA.counters.exp).padStart(6, "0"),
       invoiceNo,
-      date: items.map(i => i.date).join(", "),
-      category: items.map(i => i.category).join(", "),
-      bank: items.map(i => i.bank || 'Cash').join(", "),
-      name: items.map(i => i.name).join(", "),
-      quantity: items.map(i => i.qty).join(", "),
-      unit: items.map(i => i.unit).join(", "),
-      rate: items.map(i => i.rate).join(", "),
-      amount: items.reduce((s, i) => s + i.amount, 0).toFixed(2)
-    });
-
-    alert("✅ Expense Saved Successfully");
+      date: merged.map(i => i.date).join(", "),
+      category: merged.map(i => i.category).join(", "),
+      bank: merged.map(i => i.bank || "Cash").join(", "),
+      name: merged.map(i => i.name).join(", "),
+      quantity: merged.map(i => i.qty).join(", "),
+      unit: merged.map(i => i.unit).join(", "),
+      rate: merged.map(i => i.rate).join(", "),
+      amount: merged.reduce((sum, i) => sum + ((parseFloat(i.qty)||0) * (parseFloat(i.rate)||0)), 0).toFixed(2),
+      source: "manual"
+    };
+    DATA.expenses.push(rec);
   }
 
-  /* =========================
-      FINAL RESET
-  ==========================*/
   saveData();
-  const activityDate = el('dr-activity-date') ? el('dr-activity-date').value : '';
+  const activityDate = el("dr-activity-date")?.value || "";
   if (activityDate) renderDailyActivity(activityDate);
   el("exp-rows").innerHTML = "";
   el("exp-total").textContent = "0.00";
-  // फिल्टर रिसेट करा जेणेकरून गोंधळ होणार नाही
-  if(el("exp-filter-date")) el("exp-filter-date").value = "";
-  if(el("exp-filter-category")) el("exp-filter-category").value = "";
-  
-  renderExpensesList(el('exp-invoice-select').value);
+  if (el("exp-filter-date")) el("exp-filter-date").value = "";
+  if (el("exp-filter-category")) el("exp-filter-category").value = "";
+  renderExpensesList(invoiceNo);
   renderInvoiceProfits();
-  if (typeof updateHomeSummary === 'function') updateHomeSummary();
+  if (typeof updateHomeSummary === "function") updateHomeSummary();
   expenseIdToEdit = null;
+  alert("✅ Manual Expenses Saved Successfully");
 }
-
 
 
 function loadExpense(id) {
@@ -8018,53 +7940,37 @@ el('exp-filter-date').addEventListener('change', () => {
 
 function loadExpenseByDate() {
   const invoiceNo = el("exp-invoice-select").value;
-  const selDate   = el("exp-filter-date").value;
+  const selDate = el("exp-filter-date").value;
   if (!invoiceNo || !selDate) return;
 
-  const rec = DATA.expenses.find(e => e.invoiceNo === invoiceNo);
-  if (!rec) return;
-
-  // 🔥 EDIT MODE
-  expenseIdToEdit = rec.id;
-
-  // clear UI rows
-  el("exp-rows").innerHTML = "";
-
-  const dates = rec.date.split(',').map(s => s.trim());
-  const names = rec.name.split(',').map(s => s.trim());
-  const qtys  = rec.quantity.split(',').map(s => s.trim());
-  const units = rec.unit.split(',').map(s => s.trim());
-  const rates = rec.rate.split(',').map(s => s.trim());
-  const cats  = rec.category.split(',').map(s => s.trim());
-
-  let rowCount = 0;
-
-  for (let i = 0; i < names.length; i++) {
-    // ⭐ IMPORTANT FIX
-    // जर date array मध्ये एकच date असेल
-    // तर ती सर्व items साठी लागू करा
-    const rowDate = dates[i] || dates[0];
-
-    if (rowDate === selDate) {
-      rowCount++;
-      addExpenseRow({
-        date: rowDate,
-        name: names[i],
-        category: cats[i],
-        bank: expenseBankAt(rec, i),
-        quantity: qtys[i],
-        unit: units[i],
-        rate: rates[i]
-      });
-    }
-  }
-
-  if (rowCount === 0) {
+  const rec = getInvoiceExpenseAggregate(invoiceNo);
+  if (!rec) {
+    el("exp-rows").innerHTML = "";
     alert("ℹ️ या Date साठी Expenses नाहीत");
+    return;
   }
+
+  el("exp-rows").innerHTML = "";
+  const dates = String(rec.date || "").split(",").map(x => x.trim());
+  const names = String(rec.name || "").split(",").map(x => x.trim());
+  const qtys = String(rec.quantity || "").split(",").map(x => x.trim());
+  const units = String(rec.unit || "").split(",").map(x => x.trim());
+  const rates = String(rec.rate || "").split(",").map(x => x.trim());
+  const cats = String(rec.category || "").split(",").map(x => x.trim());
+  let count = 0;
+
+  names.forEach((name, i) => {
+    if ((dates[i] || dates[0]) === selDate) {
+      addExpenseRow({
+        date: dates[i] || dates[0], name, category: cats[i] || "",
+        bank: expenseBankAt(rec, i), quantity: qtys[i] || "1",
+        unit: units[i] || "", rate: rates[i] || "0"
+      });
+      count++;
+    }
+  });
+  if (!count) alert("ℹ️ या Date साठी Expenses नाहीत");
 }
-
-
 
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -8239,6 +8145,10 @@ function saveQuickExpenses() {
     });
   });
 
+  // Popup मधील नोंद ही निवडलेल्या तारखेपुरती add/update व्हावी;
+  // आधीच्या इतर तारखांच्या Manual Expenses सुरक्षित राहतील.
+  el("exp-filter-date").value = finalDate;
+
   // 🔥 existing logic
   saveExpenses();
 
@@ -8254,7 +8164,7 @@ el("qe-search-date").addEventListener("change", () => {
   const selDate   = el("qe-search-date").value;
   if (!invoiceNo || !selDate) return;
 
-  const rec = DATA.expenses.find(e => e.invoiceNo === invoiceNo);
+  const rec = getInvoiceExpenseAggregate(invoiceNo);
   if (!rec) return alert("ℹ️ या Date साठी Expenses नाहीत");
 
   el("qe-rows").innerHTML = "";
@@ -10051,6 +9961,52 @@ function handleInvoiceSelectInPaid(invNo) {
 
 
 
+// Expenses -> Paid Payment: create one stable Paid Payment row per expense item.
+// Rebuilding only the generated rows makes repeated saves idempotent (no duplicates).
+function syncInvoiceExpensesToPaidPayments_(invoiceNo) {
+  if (!invoiceNo) return 0;
+  DATA.paidPayments = Array.isArray(DATA.paidPayments) ? DATA.paidPayments : [];
+  const aliases = getInvoiceAliases(invoiceNo);
+  const expenseRecords = (DATA.expenses || []).filter(e =>
+    [e.invoiceNo, e.invoiceId, e.invoice, e.id].some(v => v != null && aliases.has(String(v).trim()))
+  );
+  const generated = [];
+  expenseRecords.forEach(exp => {
+    const split = value => String(value == null ? '' : value).split(',').map(x => x.trim());
+    const names = split(exp.name), cats = split(exp.category), qtys = split(exp.quantity), units = split(exp.unit);
+    const rates = split(exp.rate), dates = split(exp.date), banks = split(exp.bank);
+    names.forEach((itemName, i) => {
+      if (!itemName) return;
+      const qty = qtys[i] || qtys[0] || '1';
+      const unit = units[i] || units[0] || '';
+      const rate = Number(rates[i] || rates[0] || 0);
+      const amount = Number((Math.max(0, Number(qty) || 0) * Math.max(0, rate)).toFixed(2));
+      const category = cats[i] || cats[0] || 'Other';
+      const rowId = `PP-EXP-${String(exp.id || 'EXP')}-${i}`;
+      generated.push({
+        id: rowId, invoiceNo: String(exp.invoiceNo || invoiceNo),
+        orderId: exp.orderId || 'N/A', client: '', work: '',
+        name: itemName, labor: [qty, unit].filter(Boolean).join(' / '),
+        partyType: category, contact: '', date: dates[i] || dates[0] || '',
+        amount: (amount || 0).toFixed(2), note: 'Expenses: ' + category,
+        bank: banks[i] || banks[0] || 'Cash', source: 'expense',
+        sourceExpenseId: String(exp.id || ''), sourceExpenseIndex: i,
+        expenseCategory: category, expenseQty: qty, expenseUnit: unit
+      });
+    });
+  });
+  const generatedIds = new Set(generated.map(x => x.id));
+  DATA.paidPayments = DATA.paidPayments.filter(pp =>
+    pp.source !== 'expense' || !aliases.has(String(pp.invoiceNo || '').trim()) || generatedIds.has(String(pp.id || ''))
+  );
+  const existingById = new Map(DATA.paidPayments.map(pp => [String(pp.id || ''), pp]));
+  generated.forEach(row => {
+    const old = existingById.get(row.id);
+    if (old) Object.assign(old, row); else DATA.paidPayments.push(row);
+  });
+  return generated.length;
+}
+
 async function savePaidPayment() {
     const invNo = el('pp-invno').value.trim();
     const orderId = el('pp-order-id').value.trim();
@@ -10058,10 +10014,11 @@ async function savePaidPayment() {
     const work = el('pp-work').value.trim();
     const name = el('pp-name').value.trim();
     const labor = el('pp-labor').value.trim();
+    const importedExpenseCount = syncInvoiceExpensesToPaidPayments_(invNo);
     const partyType = el('pp-party-type')?.value || 'Other';
     const contact = el('pp-contact')?.value.trim() || '';
     if (!invNo && !orderId) return alert("Please select Invoice No. or Order ID.");
-    if (!name) return alert("Enter Merchant / Contractor / Labor Name.");
+    if (!name && !importedExpenseCount) return alert("Enter Merchant / Contractor / Labor Name or select an Invoice with Expenses.");
 
     const box = el('pp-rows');
     const editingIds = new Set((box?.dataset.editingPaymentIds || '').split(',').filter(Boolean));
@@ -10074,9 +10031,9 @@ async function savePaidPayment() {
       const note = r.querySelector('.pp-note').value || '';
       const bank = r.querySelector('.pp-bank').value || 'Cash';
       if (id && amount > 0) presentIds.add(id);
-      if (amount > 0) entries.push({id, date, amount, note, bank});
+      if (amount > 0 && name) entries.push({id, date, amount, note, bank});
     });
-    if (!entries.length) return alert('प्रत्यक्ष दिलेली Payment रक्कम भरा.');
+    if (!entries.length && !importedExpenseCount) return alert('प्रत्यक्ष दिलेली Payment रक्कम भरा.');
 
     // Loaded history rows are updated by their original IDs; removed rows are deleted.
     // Only rows without an ID are treated as genuinely new payments.
@@ -10138,12 +10095,13 @@ async function savePaidPayment() {
       ord.paymentStatus = paid >= bill ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
       ord.amountPaid = paid; ord.balance = Math.max(0,bill-paid);
     }
-    if (!updatedCount && !addedCount && editingIds.size === 0) return alert('हीच Payment नोंद आधीच सेव्ह आहे. Duplicate टाळण्यासाठी नवीन नोंद सेव्ह केली नाही.');
-    await saveData();
+    if (!updatedCount && !addedCount && !importedExpenseCount && editingIds.size === 0) return alert('हीच Payment नोंद आधीच सेव्ह आहे. Duplicate टाळण्यासाठी नवीन नोंद सेव्ह केली नाही.');
+    const cloudSave = saveData();
+    if (cloudSave && typeof cloudSave.then === 'function') cloudSave.catch(err => console.error('Paid Payment cloud sync pending:', err));
     if (box) { box.dataset.editingPaymentIds = ''; box.innerHTML = ''; }
     if (ord && typeof renderOrders === 'function') renderOrders();
     if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value);
-    alert(`Payment नोंदी सेव्ह झाल्या. Updated: ${updatedCount}, New: ${addedCount}`);
+    alert(`Paid Payment नोंदी या डिव्हाइसवर सेव्ह झाल्या. Expenses मधून जोडलेल्या: ${importedExpenseCount}, Updated: ${updatedCount}, New: ${addedCount}. Google Sheets Sync पार्श्वभूमीत सुरू आहे.`);
     el('pp-rows').innerHTML = ''; addPaidRow();
     renderPaidPayments(); renderVendorPaymentReport();
 }
@@ -10165,13 +10123,25 @@ function renderPaidPayments() {
     
     // Expenses मधील Amount हीच या Invoice ची Paid Amount म्हणून दाखवा.
     const invoiceExpenses = (DATA.expenses || []).filter(e => recordMatchesInvoice(e, selectedInvoice));
-    const expensePaidTotal = invoiceExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+    const expenseItems = [];
+    invoiceExpenses.forEach(e => {
+      const split = v => String(v == null ? '' : v).split(',').map(x => x.trim());
+      const names=split(e.name), cats=split(e.category), qtys=split(e.quantity), units=split(e.unit), rates=split(e.rate), dates=split(e.date);
+      names.forEach((itemName,i) => {
+        if (!itemName) return;
+        const qty=qtys[i]||qtys[0]||'1', unit=units[i]||units[0]||'';
+        const amount=(Math.max(0,Number(qty)||0)*Math.max(0,Number(rates[i]||rates[0]||0)));
+        expenseItems.push({date:dates[i]||dates[0]||'',category:cats[i]||cats[0]||'Other',name:itemName,qty,unit,amount,orderId:e.orderId||'N/A'});
+      });
+    });
+    const expensePaidTotal = expenseItems.reduce((sum, e) => sum + e.amount, 0);
     const expenseSection = document.createElement('div');
     expenseSection.className = "p-3 border rounded bg-gray-700 mb-3 text-sm";
+    const safe = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     expenseSection.innerHTML = `
-      <div class="font-bold text-lg text-yellow-300">Invoice ${String(selectedInvoice).replace(/[&<>"']/g, '')} - Expenses / Paid Details</div>
-      <div class="font-semibold mt-1">Total Paid Amount: ₹${money(expensePaidTotal)}</div>
-      ${invoiceExpenses.length ? `<div class="overflow-x-auto mt-2"><table class="w-full text-left"><thead><tr><th class="p-1">Date</th><th class="p-1">Category</th><th class="p-1">Name / Material</th><th class="p-1">Amount</th></tr></thead><tbody>${invoiceExpenses.map(e => `<tr><td class="p-1">${String(e.date || '')}</td><td class="p-1">${String(e.category || '')}</td><td class="p-1">${String(e.name || '')}</td><td class="p-1 font-semibold">₹${money(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted mt-2">या Invoice साठी Expenses नोंद उपलब्ध नाही.</p>'}
+      <div class="font-bold text-lg text-yellow-300">Invoice ${safe(selectedInvoice)} - Expenses / Paid Details</div>
+      <div class="font-semibold mt-1">Total Expenses Amount: ₹${money(expensePaidTotal)}</div>
+      ${expenseItems.length ? `<div class="overflow-x-auto mt-2"><table class="w-full text-left"><thead><tr><th class="p-1">Date</th><th class="p-1">Order ID</th><th class="p-1">Party Type</th><th class="p-1">Name</th><th class="p-1">Qty / Unit</th><th class="p-1">Amount</th></tr></thead><tbody>${expenseItems.map(e => `<tr><td class="p-1">${safe(e.date)}</td><td class="p-1">${safe(e.orderId)}</td><td class="p-1">${safe(e.category)}</td><td class="p-1">${safe(e.name)}</td><td class="p-1">${safe(e.qty)} ${safe(e.unit)}</td><td class="p-1 font-semibold">₹${money(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted mt-2">या Invoice साठी Expenses नोंद उपलब्ध नाही.</p>'}
     `;
     box.appendChild(expenseSection);
 
@@ -10350,8 +10320,13 @@ function renderVendorPaymentReport() {
   };
   // Order bills are the authoritative merchant bills. A transferred order is not added twice.
   (DATA.orders||[]).filter(o => String(o.invoiceId||'') === activeInvoice).forEach(o => {
-    const amount=(o.items||[]).reduce((sum,it)=>sum+(Number(it.amount)||0),0);
-    addBill(o.merchantName||o.name, o.merchantContact||o.contact, o.category||'Order Material', 'Merchant', amount, o.invoiceId, o.id);
+    const orderItems = o.items || [];
+    const categories = [...new Set(orderItems.map(it => String(it.category || '').trim()).filter(Boolean))];
+    const category = categories.length === 1 ? categories[0] : (o.category || categories[0] || 'Order Material');
+    const normalized = category.toLowerCase();
+    const partyType = /rabbit|रॅबिट/.test(normalized) ? 'Rabbit' : 'Merchant';
+    const amount = orderItems.reduce((sum,it)=>sum+(Number(it.amount)||((Number(it.qty)||0)*(Number(it.rate)||0))),0);
+    addBill(o.merchantName||o.name, o.merchantContact||o.contact, category, partyType, amount, o.invoiceId, o.id);
   });
   // Expense entries provide category-wise Contractor / Labor / Other bills.
   (DATA.expenses||[]).filter(exp => String(exp.invoiceNo||'') === activeInvoice).forEach(exp => {
@@ -10364,7 +10339,7 @@ function renderVendorPaymentReport() {
       if(!name)return;
       const category=cats[i]||'Other';
       const normalized=category.toLowerCase();
-      const partyType=/labor|मजूर|कामगार/.test(normalized)?'Labor':(/contractor|rcc|electrical|plumbing|painting|civil/.test(normalized)?'Contractor':'Other');
+      const partyType=/rabbit|रॅबिट/.test(normalized)?'Rabbit':(/labor|मजूर|कामगार/.test(normalized)?'Labor':(/contractor|rcc|electrical|plumbing|painting|civil/.test(normalized)?'Contractor':'Other'));
       const amount=(Number(qtys[i])||0)*(Number(rates[i])||0);
       // Legacy expense rows that are explicitly linked to an order are represented by the order above.
       if(exp.orderId) return;
