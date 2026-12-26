@@ -9961,52 +9961,6 @@ function handleInvoiceSelectInPaid(invNo) {
 
 
 
-// Expenses -> Paid Payment: create one stable Paid Payment row per expense item.
-// Rebuilding only the generated rows makes repeated saves idempotent (no duplicates).
-function syncInvoiceExpensesToPaidPayments_(invoiceNo) {
-  if (!invoiceNo) return 0;
-  DATA.paidPayments = Array.isArray(DATA.paidPayments) ? DATA.paidPayments : [];
-  const aliases = getInvoiceAliases(invoiceNo);
-  const expenseRecords = (DATA.expenses || []).filter(e =>
-    [e.invoiceNo, e.invoiceId, e.invoice, e.id].some(v => v != null && aliases.has(String(v).trim()))
-  );
-  const generated = [];
-  expenseRecords.forEach(exp => {
-    const split = value => String(value == null ? '' : value).split(',').map(x => x.trim());
-    const names = split(exp.name), cats = split(exp.category), qtys = split(exp.quantity), units = split(exp.unit);
-    const rates = split(exp.rate), dates = split(exp.date), banks = split(exp.bank);
-    names.forEach((itemName, i) => {
-      if (!itemName) return;
-      const qty = qtys[i] || qtys[0] || '1';
-      const unit = units[i] || units[0] || '';
-      const rate = Number(rates[i] || rates[0] || 0);
-      const amount = Number((Math.max(0, Number(qty) || 0) * Math.max(0, rate)).toFixed(2));
-      const category = cats[i] || cats[0] || 'Other';
-      const rowId = `PP-EXP-${String(exp.id || 'EXP')}-${i}`;
-      generated.push({
-        id: rowId, invoiceNo: String(exp.invoiceNo || invoiceNo),
-        orderId: exp.orderId || 'N/A', client: '', work: '',
-        name: itemName, labor: [qty, unit].filter(Boolean).join(' / '),
-        partyType: category, contact: '', date: dates[i] || dates[0] || '',
-        amount: (amount || 0).toFixed(2), note: 'Expenses: ' + category,
-        bank: banks[i] || banks[0] || 'Cash', source: 'expense',
-        sourceExpenseId: String(exp.id || ''), sourceExpenseIndex: i,
-        expenseCategory: category, expenseQty: qty, expenseUnit: unit
-      });
-    });
-  });
-  const generatedIds = new Set(generated.map(x => x.id));
-  DATA.paidPayments = DATA.paidPayments.filter(pp =>
-    pp.source !== 'expense' || !aliases.has(String(pp.invoiceNo || '').trim()) || generatedIds.has(String(pp.id || ''))
-  );
-  const existingById = new Map(DATA.paidPayments.map(pp => [String(pp.id || ''), pp]));
-  generated.forEach(row => {
-    const old = existingById.get(row.id);
-    if (old) Object.assign(old, row); else DATA.paidPayments.push(row);
-  });
-  return generated.length;
-}
-
 async function savePaidPayment() {
     const invNo = el('pp-invno').value.trim();
     const orderId = el('pp-order-id').value.trim();
@@ -10014,11 +9968,10 @@ async function savePaidPayment() {
     const work = el('pp-work').value.trim();
     const name = el('pp-name').value.trim();
     const labor = el('pp-labor').value.trim();
-    const importedExpenseCount = syncInvoiceExpensesToPaidPayments_(invNo);
     const partyType = el('pp-party-type')?.value || 'Other';
     const contact = el('pp-contact')?.value.trim() || '';
     if (!invNo && !orderId) return alert("Please select Invoice No. or Order ID.");
-    if (!name && !importedExpenseCount) return alert("Enter Merchant / Contractor / Labor Name or select an Invoice with Expenses.");
+    if (!name) return alert("Enter Merchant / Contractor / Labor Name.");
 
     const box = el('pp-rows');
     const editingIds = new Set((box?.dataset.editingPaymentIds || '').split(',').filter(Boolean));
@@ -10031,9 +9984,9 @@ async function savePaidPayment() {
       const note = r.querySelector('.pp-note').value || '';
       const bank = r.querySelector('.pp-bank').value || 'Cash';
       if (id && amount > 0) presentIds.add(id);
-      if (amount > 0 && name) entries.push({id, date, amount, note, bank});
+      if (amount > 0) entries.push({id, date, amount, note, bank});
     });
-    if (!entries.length && !importedExpenseCount) return alert('प्रत्यक्ष दिलेली Payment रक्कम भरा.');
+    if (!entries.length) return alert('प्रत्यक्ष दिलेली Payment रक्कम भरा.');
 
     // Loaded history rows are updated by their original IDs; removed rows are deleted.
     // Only rows without an ID are treated as genuinely new payments.
@@ -10095,13 +10048,12 @@ async function savePaidPayment() {
       ord.paymentStatus = paid >= bill ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
       ord.amountPaid = paid; ord.balance = Math.max(0,bill-paid);
     }
-    if (!updatedCount && !addedCount && !importedExpenseCount && editingIds.size === 0) return alert('हीच Payment नोंद आधीच सेव्ह आहे. Duplicate टाळण्यासाठी नवीन नोंद सेव्ह केली नाही.');
-    const cloudSave = saveData();
-    if (cloudSave && typeof cloudSave.then === 'function') cloudSave.catch(err => console.error('Paid Payment cloud sync pending:', err));
+    if (!updatedCount && !addedCount && editingIds.size === 0) return alert('हीच Payment नोंद आधीच सेव्ह आहे. Duplicate टाळण्यासाठी नवीन नोंद सेव्ह केली नाही.');
+    await saveData();
     if (box) { box.dataset.editingPaymentIds = ''; box.innerHTML = ''; }
     if (ord && typeof renderOrders === 'function') renderOrders();
     if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value);
-    alert(`Paid Payment नोंदी या डिव्हाइसवर सेव्ह झाल्या. Expenses मधून जोडलेल्या: ${importedExpenseCount}, Updated: ${updatedCount}, New: ${addedCount}. Google Sheets Sync पार्श्वभूमीत सुरू आहे.`);
+    alert(`Payment नोंदी सेव्ह झाल्या. Updated: ${updatedCount}, New: ${addedCount}`);
     el('pp-rows').innerHTML = ''; addPaidRow();
     renderPaidPayments(); renderVendorPaymentReport();
 }
@@ -10123,25 +10075,13 @@ function renderPaidPayments() {
     
     // Expenses मधील Amount हीच या Invoice ची Paid Amount म्हणून दाखवा.
     const invoiceExpenses = (DATA.expenses || []).filter(e => recordMatchesInvoice(e, selectedInvoice));
-    const expenseItems = [];
-    invoiceExpenses.forEach(e => {
-      const split = v => String(v == null ? '' : v).split(',').map(x => x.trim());
-      const names=split(e.name), cats=split(e.category), qtys=split(e.quantity), units=split(e.unit), rates=split(e.rate), dates=split(e.date);
-      names.forEach((itemName,i) => {
-        if (!itemName) return;
-        const qty=qtys[i]||qtys[0]||'1', unit=units[i]||units[0]||'';
-        const amount=(Math.max(0,Number(qty)||0)*Math.max(0,Number(rates[i]||rates[0]||0)));
-        expenseItems.push({date:dates[i]||dates[0]||'',category:cats[i]||cats[0]||'Other',name:itemName,qty,unit,amount,orderId:e.orderId||'N/A'});
-      });
-    });
-    const expensePaidTotal = expenseItems.reduce((sum, e) => sum + e.amount, 0);
+    const expensePaidTotal = invoiceExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
     const expenseSection = document.createElement('div');
     expenseSection.className = "p-3 border rounded bg-gray-700 mb-3 text-sm";
-    const safe = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     expenseSection.innerHTML = `
-      <div class="font-bold text-lg text-yellow-300">Invoice ${safe(selectedInvoice)} - Expenses / Paid Details</div>
-      <div class="font-semibold mt-1">Total Expenses Amount: ₹${money(expensePaidTotal)}</div>
-      ${expenseItems.length ? `<div class="overflow-x-auto mt-2"><table class="w-full text-left"><thead><tr><th class="p-1">Date</th><th class="p-1">Order ID</th><th class="p-1">Party Type</th><th class="p-1">Name</th><th class="p-1">Qty / Unit</th><th class="p-1">Amount</th></tr></thead><tbody>${expenseItems.map(e => `<tr><td class="p-1">${safe(e.date)}</td><td class="p-1">${safe(e.orderId)}</td><td class="p-1">${safe(e.category)}</td><td class="p-1">${safe(e.name)}</td><td class="p-1">${safe(e.qty)} ${safe(e.unit)}</td><td class="p-1 font-semibold">₹${money(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted mt-2">या Invoice साठी Expenses नोंद उपलब्ध नाही.</p>'}
+      <div class="font-bold text-lg text-yellow-300">Invoice ${String(selectedInvoice).replace(/[&<>"']/g, '')} - Expenses / Paid Details</div>
+      <div class="font-semibold mt-1">Total Paid Amount: ₹${money(expensePaidTotal)}</div>
+      ${invoiceExpenses.length ? `<div class="overflow-x-auto mt-2"><table class="w-full text-left"><thead><tr><th class="p-1">Date</th><th class="p-1">Category</th><th class="p-1">Name / Material</th><th class="p-1">Amount</th></tr></thead><tbody>${invoiceExpenses.map(e => `<tr><td class="p-1">${String(e.date || '')}</td><td class="p-1">${String(e.category || '')}</td><td class="p-1">${String(e.name || '')}</td><td class="p-1 font-semibold">₹${money(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted mt-2">या Invoice साठी Expenses नोंद उपलब्ध नाही.</p>'}
     `;
     box.appendChild(expenseSection);
 
@@ -13770,9 +13710,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   const VE_SHEETS_BACKUP_URL = "https://script.google.com/macros/s/AKfycbx2NVv4lKLGLPo2A21O9_Td8IloHw3YpQ8KzgkfrACYuXIq5fM4PbKtBKNhcNKzyEBTkA/exec";
   // IMPORTANT: Set the same NEW private key in Code.gs and here. Do not reuse
   // the previously exposed key.
-  const VE_SHEETS_BACKUP_API_KEY = "VE_Enterprises_2026_Backup_7xK9mP42qR9";
+  const VE_SHEETS_BACKUP_API_KEY = "VE_rWZMkIaSpyf32MnsygSAGMuyTpymsk7sNFIwZKYC";
   const VE_SHEETS_REVISION_KEY = "ve_sheets_revision_v1";
   const VE_SHEETS_PENDING_KEY = "ve_sheets_pending_v1";
+  const VE_SHEETS_BASE_KEY = "ve_sheets_base_v1";
   let veSheetsQueue = Promise.resolve();
   let veSheetsRevision = Number(localStorage.getItem(VE_SHEETS_REVISION_KEY) || 0);
   let veSheetsLastSnapshot = "";
@@ -13821,7 +13762,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(typeof renderAll==="function")renderAll();
     window.dispatchEvent(new CustomEvent("ve-loan-cloud-data",{detail:{...loanData,options:loanOptions}}));
     veSheetsLastSnapshot=JSON.stringify(raw||{});
+    try { localStorage.setItem(VE_SHEETS_BASE_KEY, veSheetsLastSnapshot); } catch(e) {}
     if(typeof source==="string")console.info("Google Sheets data loaded:",source);
+  }
+  function veSheetsBaseData_(){
+    try { return JSON.parse(localStorage.getItem(VE_SHEETS_BASE_KEY) || "{}"); }
+    catch(e) { return {}; }
   }
   function veSheetsPayload_(){
     const payload=JSON.parse(JSON.stringify(DATA||{}));
@@ -13834,20 +13780,26 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!navigator.onLine)throw new Error("Internet उपलब्ध नाही. नोंदी Offline सुरक्षित आहेत.");
     if(!auth.currentUser)throw new Error("Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.");
     const writeId="VE-"+Date.now()+"-"+Math.random().toString(36).slice(2);
-    const body={action:"save",apiKey:VE_SHEETS_BACKUP_API_KEY,expectedRevision:Number(expectedRevision)||0,writeId,data:payload};
-    // no-cors POST is followed by JSONP verification; success is never assumed
-    // from the opaque fetch response alone.
+    const body={action:"save",apiKey:VE_SHEETS_BACKUP_API_KEY,expectedRevision:Number(expectedRevision)||0,writeId,baseData:veSheetsBaseData_(),data:payload};
+    // Cross-origin POST is opaque; verify this exact write through the Apps Script check endpoint.
     await fetch(VE_SHEETS_BACKUP_URL,{method:"POST",mode:"no-cors",redirect:"follow",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});
-    const check=await veSheetsLoadSnapshot_();
-    if(check.writeId!==writeId || Number(check.revision)!==Number(expectedRevision)+1){
-      const err=new Error("Google Sheets मध्ये दुसऱ्या डिव्हाइसवर बदल झाले आहेत. डेटा overwrite केलेला नाही. Manual Sync करा.");
-      err.code="VE_SHEETS_CONFLICT";
-      throw err;
+    let verified=null;
+    for(let attempt=0;attempt<5;attempt++){
+      try {
+        verified=await veSheetsJsonp_({action:"check",apiKey:VE_SHEETS_BACKUP_API_KEY,writeId});
+        if(verified && verified.status==="success" && verified.found) break;
+      } catch(e) {}
+      await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
     }
+    if(!verified || verified.status!=="success" || !verified.found){
+      const err=new Error("Google Sheets कडून Save ची खात्री मिळाली नाही. नोंद या Device वर सुरक्षित आहे; पुन्हा Sync होईल.");
+      err.code="VE_SHEETS_VERIFY_FAILED"; throw err;
+    }
+    const check=await veSheetsLoadSnapshot_();
     veSheetsRevision=Number(check.revision)||0;
     localStorage.setItem(VE_SHEETS_REVISION_KEY,String(veSheetsRevision));
+    veApplySheetsData_(check.data||{},"merged cloud sync");
     localStorage.removeItem(VE_SHEETS_PENDING_KEY);
-    veSheetsLastSnapshot=JSON.stringify(payload);
     window.__veLocalUnsynced=false;
     window.__veLastCloudSaveError=null;
     setSyncBadge("ONLINE","Google Sheets Sync पूर्ण झाले.");
@@ -13876,8 +13828,36 @@ document.addEventListener('DOMContentLoaded',()=>{
     localStorage.setItem(VE_SHEETS_REVISION_KEY,String(veSheetsRevision));
     const d=result.data||{};
     const hasRows=Object.keys(d).some(k=>Array.isArray(d[k])&&d[k].length)||Object.keys(d).some(k=>!Array.isArray(d[k])&&k!=="loanOptions");
-    if(hasRows)veApplySheetsData_(d,"initial load");
-    else veSheetsLastSnapshot=JSON.stringify(d);
+    const pending=localStorage.getItem(VE_SHEETS_PENDING_KEY)==='1'||!!window.__veLocalUnsynced;
+    if(pending){
+      if(localStorage.getItem(VE_SHEETS_BASE_KEY)){
+        // Preserve offline edits; the server performs a record-level three-way merge.
+        await saveToFirestore();
+        if(window.__veLastCloudSaveError) throw window.__veLastCloudSaveError;
+      } else {
+        // One-time safe migration from older builds that did not keep a base snapshot:
+        // union records first so unknown older deletes cannot erase cloud data.
+        const local=veSheetsPayload_(), merged={...(d||{}),...(local||{})};
+        ["estimates","invoices","expenses","loans","measurements","daily","labor","payments","orders","paidPayments","categories","materials"].forEach(key=>{
+          const byId=new Map();
+          [...(Array.isArray(d[key])?d[key]:[]),...(Array.isArray(local[key])?local[key]:[])].forEach((rec,index)=>{
+            const id=rec&&rec.id!=null?String(rec.id):"legacy:"+JSON.stringify(rec);
+            byId.set(id,rec);
+          });
+          merged[key]=Array.from(byId.values());
+        });
+        veApplySheetsData_(merged,"safe first-sync migration");
+        try { localStorage.setItem(VE_SHEETS_BASE_KEY,JSON.stringify(d||{})); } catch(e) {}
+        window.__veLocalUnsynced=true;
+        localStorage.setItem(VE_SHEETS_PENDING_KEY,'1');
+        await saveToFirestore();
+        if(window.__veLastCloudSaveError) throw window.__veLastCloudSaveError;
+      }
+    } else if(hasRows) veApplySheetsData_(d,"initial load");
+    else {
+      veSheetsLastSnapshot=JSON.stringify(d);
+      try { localStorage.setItem(VE_SHEETS_BASE_KEY,veSheetsLastSnapshot); } catch(e) {}
+    }
     setSyncBadge('ONLINE','Google Sheets मधील नवीनतम डेटा Load झाला.');
     return hasRows;
   }
@@ -13910,31 +13890,30 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!window.__veAuthReady||!auth.currentUser){alert('Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.');return false;}
     setSyncBadge('SYNC','Google Sheets तपासत आहे...');
     try{
-      const remote=await veSheetsLoadSnapshot_();
-      const remoteRev=Number(remote.revision)||0;
-      const localPending=!!window.__veLocalUnsynced||localStorage.getItem(VE_SHEETS_PENDING_KEY)==='1';
-      if(!localPending){veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));veApplySheetsData_(remote.data,'manual sync');setSyncBadge('ONLINE','Google Sheets मधील नवीनतम डेटा या डिव्हाइसवर आला.');alert('Sync पूर्ण! Google Sheets मधील नवीनतम डेटा अपडेट झाला.');return true;}
-      if(remoteRev!==veSheetsRevision){
-        downloadLocalBackup();
-        const useCloud=confirm('Google Sheets मध्ये दुसऱ्या डिव्हाइसवर बदल झाले आहेत.\n\nOK = Google Sheets डेटा या डिव्हाइसवर घ्या.\nCancel = या डिव्हाइसवरील Offline बदल ठेवून Cloud वर पाठवण्याचा प्रयत्न करा. आधी Local Backup डाउनलोड केला आहे.');
-        if(useCloud){veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));veApplySheetsData_(remote.data,'conflict resolution: cloud');window.__veLocalUnsynced=false;localStorage.removeItem(VE_SHEETS_PENDING_KEY);alert('Google Sheets डेटा Restore झाला.');return true;}
-        if(!confirm('Local Backup डाउनलोड झाला आहे. OK केल्यास या डिव्हाइसचा पूर्ण डेटा Google Sheets वर जाईल आणि सध्याचा Cloud snapshot बदलेल. पुढे जायचे?'))return false;
-        veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));
+      const pending=!!window.__veLocalUnsynced||localStorage.getItem(VE_SHEETS_PENDING_KEY)==='1';
+      if(pending){await saveToFirestore();if(window.__veLastCloudSaveError)throw window.__veLastCloudSaveError;}
+      else {
+        const remote=await veSheetsLoadSnapshot_();
+        veSheetsRevision=Number(remote.revision)||0;
+        localStorage.setItem(VE_SHEETS_REVISION_KEY,String(veSheetsRevision));
+        veApplySheetsData_(remote.data||{},'manual refresh');
       }
-      await saveToFirestore();
-      if(window.__veLastCloudSaveError)throw window.__veLastCloudSaveError;
-      alert('यशस्वी! या डिव्हाइसवरील नोंदी Google Sheets मध्ये Sync झाल्या.');return true;
+      alert('Sync पूर्ण! Desktop आणि Mobile साठी नवीनतम Data अपडेट झाला.');return true;
     }catch(e){window.__veLocalUnsynced=true;localStorage.setItem(VE_SHEETS_PENDING_KEY,'1');setSyncBadge('CONFLICT',e.message||'Sync अयशस्वी.');alert('Sync झाले नाही: '+(e.message||e));return false;}
   };
   window.veAutoReconnectSync=async function(){
     if(!navigator.onLine||!window.__veAuthReady||!auth.currentUser)return false;
     try{
+      const pending=!!window.__veLocalUnsynced||localStorage.getItem(VE_SHEETS_PENDING_KEY)==='1';
+      if(pending){await saveToFirestore();return !window.__veLastCloudSaveError;}
       const remote=await veSheetsLoadSnapshot_();
       const remoteRev=Number(remote.revision)||0;
-      const pending=!!window.__veLocalUnsynced||localStorage.getItem(VE_SHEETS_PENDING_KEY)==='1';
-      if(!pending){veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));veApplySheetsData_(remote.data,'automatic reconnect');return true;}
-      if(remoteRev!==veSheetsRevision){setSyncBadge('CONFLICT','दुसऱ्या डिव्हाइसवर बदल आहेत. Manual Sync करा.');return false;}
-      await saveToFirestore();return !window.__veLastCloudSaveError;
+      if(remoteRev!==veSheetsRevision){
+        veSheetsRevision=remoteRev;localStorage.setItem(VE_SHEETS_REVISION_KEY,String(remoteRev));
+        veApplySheetsData_(remote.data||{},'automatic refresh');
+      }
+      setSyncBadge('ONLINE','Google Sheets मधील नवीनतम Data अपडेट झाला.');
+      return true;
     }catch(e){window.__veLocalUnsynced=true;localStorage.setItem(VE_SHEETS_PENDING_KEY,'1');setSyncBadge('SYNC',e.message||'Auto Sync अयशस्वी.');return false;}
   };
   window.veLoanCloudSave=function(payload){
@@ -14097,6 +14076,16 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
   });
   window.addEventListener('load', () => setSyncBadge(navigator.onLine ? 'ONLINE' : 'OFFLINE', 'Click करून Google Sheets Sync तपासा.'));
+  // Keep an already-open Desktop/Mobile app updated when another device saves.
+  let veCloudPollBusy=false;
+  async function vePollCloudForUpdates_(){
+    if(veCloudPollBusy||!navigator.onLine||!window.__veAuthReady||!auth.currentUser)return;
+    veCloudPollBusy=true;
+    try{await window.veAutoReconnectSync();}finally{veCloudPollBusy=false;}
+  }
+  setInterval(vePollCloudForUpdates_,20000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(vePollCloudForUpdates_,400);});
+  window.addEventListener('focus',()=>setTimeout(vePollCloudForUpdates_,400));
   window.veSignOut=()=>signOut(auth);
   window.veAuth=auth;
 
