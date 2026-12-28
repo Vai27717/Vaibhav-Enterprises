@@ -14294,9 +14294,31 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
   });
   window.addEventListener('load', () => setSyncBadge(navigator.onLine ? 'ONLINE' : 'OFFLINE', 'Click करून Firestore Sync तपासा.'));
-  // Cross-device updates are delivered by Firestore onSnapshot listeners; no 20-second full polling. 
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && window.__veAuthReady && !window.__veLocalUnsynced) setTimeout(()=>veFsRefresh_().catch(console.error),300);});
-  window.addEventListener('focus',()=>{if(window.__veAuthReady && !window.__veLocalUnsynced) setTimeout(()=>veFsRefresh_().catch(console.error),300);});
+  // Cross-device updates: realtime listeners plus a safe periodic refresh.
+  // Refresh never replaces local edits while this device has unsynced data.
+  const VE_CROSS_DEVICE_REFRESH_MS = 15000;
+  let veCrossDeviceRefreshBusy = false;
+  async function veSafeCrossDeviceRefresh_() {
+    if (veCrossDeviceRefreshBusy || !navigator.onLine || !window.__veAuthReady ||
+        !auth.currentUser || window.__veLocalUnsynced ||
+        localStorage.getItem(VE_FS_PENDING_KEY) === "1") return false;
+    veCrossDeviceRefreshBusy = true;
+    try {
+      return await veFsRefresh_();
+    } catch (err) {
+      console.warn("Cross-device Firestore refresh failed:", err);
+      setSyncBadge("SYNC", err?.message || "इतर Device मधील डेटा Refresh झाला नाही.");
+      return false;
+    } finally {
+      veCrossDeviceRefreshBusy = false;
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible') setTimeout(veSafeCrossDeviceRefresh_,300);
+  });
+  window.addEventListener('focus',()=>setTimeout(veSafeCrossDeviceRefresh_,300));
+  window.addEventListener('online',()=>setTimeout(veSafeCrossDeviceRefresh_,1000));
+  setInterval(veSafeCrossDeviceRefresh_, VE_CROSS_DEVICE_REFRESH_MS);
   window.veSignOut=()=>signOut(auth);
   window.veAuth=auth;
 
