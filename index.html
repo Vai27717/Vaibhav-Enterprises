@@ -13637,7 +13637,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script type="module">
   import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, setDoc, getDoc, doc, collection, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
-  import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
+  import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
 
   // ====== तुमचा firebaseConfig ======
   const firebaseConfig = {
@@ -13664,9 +13664,6 @@ document.addEventListener('DOMContentLoaded',()=>{
     console.warn("Firestore persistent cache fallback:", cacheInitError);
   }
   const auth = getAuth(app);
-  // Keep the signed-in account on this browser/device across refreshes and restarts.
-  try { await setPersistence(auth, browserLocalPersistence); }
-  catch (persistenceError) { console.error("Firebase Auth persistence setup failed:", persistenceError); }
 
   // Document path — तुम्ही बदलू शकता (company-wise अलग करायचा तर)
   const DOC_PATH = { collection: "apps", docId: "vaibhav_enterprises_data" };
@@ -14117,17 +14114,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
   window.veManualSync=async function(){
     if(!navigator.onLine){setSyncBadge('OFFLINE');alert('Internet उपलब्ध नाही. Offline नोंदी सुरक्षित आहेत.');return false;}
-    // If the user is signed out, open the existing Firebase Email/Password login form
-    // instead of only showing an alert. This also handles a click during auth startup.
-    if(!auth.currentUser){showAuthGate('Sync करण्यासाठी अधिकृत Email ने Sign In करा.');return false;}
+    if(!window.__veAuthReady||!auth.currentUser){alert('Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.');return false;}
     try{
-      // Firebase may have restored the saved session but the initial Firestore load
-      // may still be running. Wait for it rather than incorrectly asking the user to sign in.
-      if(!window.__veAuthReady && window.__veFirestoreLoadPromise){
-        setSyncBadge('SYNC','Firebase Login तपासत आहे...');
-        await window.__veFirestoreLoadPromise;
-      }
-      if(!window.__veAuthReady){showAuthGate('Firebase Login पूर्ण झाले नाही. कृपया पुन्हा Sign In करा.');return false;}
       if(window.__veLocalUnsynced||localStorage.getItem(VE_FS_PENDING_KEY)==='1') await saveToFirestore();
       if(window.__veLastCloudSaveError) throw window.__veLastCloudSaveError;
       await veFsRefresh_();
@@ -14227,35 +14215,26 @@ document.addEventListener('DOMContentLoaded',()=>{
     return true;
   };
 
- // Firebase Email / Password sign-in gate. Remember the authenticated session on this device.
-  let authInitialized = false;
+ // Firebase Email / Password sign-in gate. No password is stored in this HTML file.
   function showAuthGate(message='') {
     let root=document.getElementById('ve-auth-gate');
     if(!root){
       root=document.createElement('div'); root.id='ve-auth-gate';
       root.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
-      root.innerHTML=`<div style="width:100%;max-width:420px;background:#1e293b;border:1px solid #475569;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0008"><h2 style="font-size:24px;font-weight:800;margin:0 0 8px">Vaibhav Enterprises</h2><p style="color:#cbd5e1;margin:0 0 18px">Sign in to sync your company data on all devices.</p><label style="display:block;margin:8px 0 4px">Email</label><input id="ve-auth-email" type="email" autocomplete="username" value="dalvivaibhav456@gmail.com" readonly style="width:100%;padding:12px;border-radius:8px;color:#111"><label style="display:block;margin:12px 0 4px">Password</label><input id="ve-auth-password" type="password" autocomplete="current-password" style="width:100%;padding:12px;border-radius:8px;color:#111"><div id="ve-auth-error" style="color:#fca5a5;font-size:13px;margin-top:10px;min-height:18px"></div><button id="ve-auth-login" style="width:100%;padding:12px;background:#0284c7;color:white;border-radius:8px;font-weight:700;margin-top:10px">Sign In</button><p style="font-size:12px;color:#94a3b8;margin-top:14px">Login या डिव्हाइसवर लक्षात ठेवला जाईल. Sign Out केल्यावर पुन्हा Login करावे लागेल. Password HTML मध्ये सेव्ह होत नाही.</p></div>`;
+      root.innerHTML=`<div style="width:100%;max-width:420px;background:#1e293b;border:1px solid #475569;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0008"><h2 style="font-size:24px;font-weight:800;margin:0 0 8px">Vaibhav Enterprises</h2><p style="color:#cbd5e1;margin:0 0 18px">Sign in to sync your company data on all devices.</p><label style="display:block;margin:8px 0 4px">Email</label><input id="ve-auth-email" type="email" autocomplete="username" value="dalvivaibhav456@gmail.com" readonly style="width:100%;padding:12px;border-radius:8px;color:#111"><label style="display:block;margin:12px 0 4px">Password</label><input id="ve-auth-password" type="password" autocomplete="current-password" style="width:100%;padding:12px;border-radius:8px;color:#111"><div id="ve-auth-error" style="color:#fca5a5;font-size:13px;margin-top:10px;min-height:18px"></div><button id="ve-auth-login" style="width:100%;padding:12px;background:#0284c7;color:white;border-radius:8px;font-weight:700;margin-top:10px">Sign In</button><button id="ve-auth-signup" style="width:100%;padding:12px;background:#475569;color:white;border-radius:8px;font-weight:700;margin-top:8px">Create New Account (Sign Up)</button><p style="font-size:12px;color:#94a3b8;margin-top:14px">Password Firebase Authentication मध्ये सुरक्षित राहतो; HTML मध्ये सेव्ह होत नाही.</p></div>`;
       document.body.appendChild(root);
       const email=()=>document.getElementById('ve-auth-email').value.trim();
       const password=()=>document.getElementById('ve-auth-password').value;
       const err=msg=>{document.getElementById('ve-auth-error').textContent=msg||'';};
-      document.getElementById('ve-auth-login').onclick=async()=>{
-        const btn=document.getElementById('ve-auth-login');
-        try{
-          btn.disabled=true; err('Signing in...');
-          await signInWithEmailAndPassword(auth,email(),password());
-        }catch(e){
-          err(e.code==='auth/invalid-credential'?'Email किंवा Password चुकीचा आहे.':(e.message||'Sign in failed'));
-        }finally{btn.disabled=false;}
-      };
+      document.getElementById('ve-auth-login').onclick=async()=>{try{err('Signing in...');await signInWithEmailAndPassword(auth,email(),password());}catch(e){err(e.code==='auth/invalid-credential'?'Email किंवा Password चुकीचा आहे.':(e.message||'Sign in failed'));}};
+      document.getElementById('ve-auth-signup').onclick=async()=>{try{if(password().length<6)return err('Password किमान 6 अक्षरांचा असावा.');err('Creating account...');await createUserWithEmailAndPassword(auth,email(),password());}catch(e){err(e.code==='auth/email-already-in-use'?'हा Email आधीच नोंदणीकृत आहे. Sign In करा.':(e.message||'Sign up failed'));}};
     }
     root.style.display='flex';
     if(message) document.getElementById('ve-auth-error').textContent=message;
   }
 
+  let authInitialized=false;
   onAuthStateChanged(auth, async user => {
-    // Firebase restores the remembered account automatically after refresh.
-    // Show the Login screen only when this browser/device has no valid session.
     if(!user){
       window.__veAuthReady=false;
       veFsReady=false;
@@ -14270,7 +14249,6 @@ document.addEventListener('DOMContentLoaded',()=>{
       return;
     }
     const gate=document.getElementById('ve-auth-gate'); if(gate)gate.style.display='none';
-    if (authInitialized) return;
     try{
       console.log('🔄 Loading authenticated Firestore documents...');
       window.__veFirestoreLoadPromise=loadFromFirestore();
@@ -14309,40 +14287,16 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(typeof renderVendorPaymentReport==='function') renderVendorPaymentReport();
         authInitialized=true;
       } else {
-        // Authentication is still valid; keep the session and surface the Firestore error.
-        // Signing out here caused repeated Login prompts even for valid accounts.
-        window.__veAuthReady = false;
-        showAuthGate('Firestore access error: '+(err.message||'Firebase Firestore Rules तपासा.'));
-        setSyncBadge('SYNC', 'Login यशस्वी आहे; Firestore access तपासा.');
+        // Keep the original security behavior for non-network errors.
+        await signOut(auth);
+        showAuthGate('Firestore access error: '+(err.message||'Firebase Firestore Rules / Login तपासा.'));
       }
     }
   });
   window.addEventListener('load', () => setSyncBadge(navigator.onLine ? 'ONLINE' : 'OFFLINE', 'Click करून Firestore Sync तपासा.'));
-  // Cross-device updates: realtime listeners plus a safe periodic refresh.
-  // Refresh never replaces local edits while this device has unsynced data.
-  const VE_CROSS_DEVICE_REFRESH_MS = 15000;
-  let veCrossDeviceRefreshBusy = false;
-  async function veSafeCrossDeviceRefresh_() {
-    if (veCrossDeviceRefreshBusy || !navigator.onLine || !window.__veAuthReady ||
-        !auth.currentUser || window.__veLocalUnsynced ||
-        localStorage.getItem(VE_FS_PENDING_KEY) === "1") return false;
-    veCrossDeviceRefreshBusy = true;
-    try {
-      return await veFsRefresh_();
-    } catch (err) {
-      console.warn("Cross-device Firestore refresh failed:", err);
-      setSyncBadge("SYNC", err?.message || "इतर Device मधील डेटा Refresh झाला नाही.");
-      return false;
-    } finally {
-      veCrossDeviceRefreshBusy = false;
-    }
-  }
-  document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='visible') setTimeout(veSafeCrossDeviceRefresh_,300);
-  });
-  window.addEventListener('focus',()=>setTimeout(veSafeCrossDeviceRefresh_,300));
-  window.addEventListener('online',()=>setTimeout(veSafeCrossDeviceRefresh_,1000));
-  setInterval(veSafeCrossDeviceRefresh_, VE_CROSS_DEVICE_REFRESH_MS);
+  // Cross-device updates are delivered by Firestore onSnapshot listeners; no 20-second full polling. 
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && window.__veAuthReady && !window.__veLocalUnsynced) setTimeout(()=>veFsRefresh_().catch(console.error),300);});
+  window.addEventListener('focus',()=>{if(window.__veAuthReady && !window.__veLocalUnsynced) setTimeout(()=>veFsRefresh_().catch(console.error),300);});
   window.veSignOut=()=>signOut(auth);
   window.veAuth=auth;
 
