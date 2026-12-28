@@ -14114,8 +14114,17 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
   window.veManualSync=async function(){
     if(!navigator.onLine){setSyncBadge('OFFLINE');alert('Internet उपलब्ध नाही. Offline नोंदी सुरक्षित आहेत.');return false;}
-    if(!window.__veAuthReady||!auth.currentUser){alert('Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.');return false;}
+    // If the user is signed out, open the existing Firebase Email/Password login form
+    // instead of only showing an alert. This also handles a click during auth startup.
+    if(!auth.currentUser){showAuthGate('Sync करण्यासाठी अधिकृत Email ने Sign In करा.');return false;}
     try{
+      // Firebase may have restored the saved session but the initial Firestore load
+      // may still be running. Wait for it rather than incorrectly asking the user to sign in.
+      if(!window.__veAuthReady && window.__veFirestoreLoadPromise){
+        setSyncBadge('SYNC','Firebase Login तपासत आहे...');
+        await window.__veFirestoreLoadPromise;
+      }
+      if(!window.__veAuthReady){showAuthGate('Firebase Login पूर्ण झाले नाही. कृपया पुन्हा Sign In करा.');return false;}
       if(window.__veLocalUnsynced||localStorage.getItem(VE_FS_PENDING_KEY)==='1') await saveToFirestore();
       if(window.__veLastCloudSaveError) throw window.__veLastCloudSaveError;
       await veFsRefresh_();
