@@ -13637,7 +13637,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script type="module">
   import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, setDoc, getDoc, doc, collection, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
-  import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
+  import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
 
   // ====== तुमचा firebaseConfig ======
   const firebaseConfig = {
@@ -13664,6 +13664,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     console.warn("Firestore persistent cache fallback:", cacheInitError);
   }
   const auth = getAuth(app);
+  // Keep the signed-in account on this browser/device across refreshes and restarts.
+  try { await setPersistence(auth, browserLocalPersistence); }
+  catch (persistenceError) { console.error("Firebase Auth persistence setup failed:", persistenceError); }
 
   // Document path — तुम्ही बदलू शकता (company-wise अलग करायचा तर)
   const DOC_PATH = { collection: "apps", docId: "vaibhav_enterprises_data" };
@@ -14224,15 +14227,14 @@ document.addEventListener('DOMContentLoaded',()=>{
     return true;
   };
 
- // Firebase Email / Password sign-in gate. Login is required whenever the app page is opened.
-  let veLoginApprovedThisPage = false;
+ // Firebase Email / Password sign-in gate. Remember the authenticated session on this device.
   let authInitialized = false;
   function showAuthGate(message='') {
     let root=document.getElementById('ve-auth-gate');
     if(!root){
       root=document.createElement('div'); root.id='ve-auth-gate';
       root.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
-      root.innerHTML=`<div style="width:100%;max-width:420px;background:#1e293b;border:1px solid #475569;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0008"><h2 style="font-size:24px;font-weight:800;margin:0 0 8px">Vaibhav Enterprises</h2><p style="color:#cbd5e1;margin:0 0 18px">Sign in to sync your company data on all devices.</p><label style="display:block;margin:8px 0 4px">Email</label><input id="ve-auth-email" type="email" autocomplete="username" value="dalvivaibhav456@gmail.com" readonly style="width:100%;padding:12px;border-radius:8px;color:#111"><label style="display:block;margin:12px 0 4px">Password</label><input id="ve-auth-password" type="password" autocomplete="current-password" style="width:100%;padding:12px;border-radius:8px;color:#111"><div id="ve-auth-error" style="color:#fca5a5;font-size:13px;margin-top:10px;min-height:18px"></div><button id="ve-auth-login" style="width:100%;padding:12px;background:#0284c7;color:white;border-radius:8px;font-weight:700;margin-top:10px">Sign In</button><p style="font-size:12px;color:#94a3b8;margin-top:14px">Password Firebase Authentication मध्ये सुरक्षित राहतो; HTML मध्ये सेव्ह होत नाही.</p></div>`;
+      root.innerHTML=`<div style="width:100%;max-width:420px;background:#1e293b;border:1px solid #475569;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0008"><h2 style="font-size:24px;font-weight:800;margin:0 0 8px">Vaibhav Enterprises</h2><p style="color:#cbd5e1;margin:0 0 18px">Sign in to sync your company data on all devices.</p><label style="display:block;margin:8px 0 4px">Email</label><input id="ve-auth-email" type="email" autocomplete="username" value="dalvivaibhav456@gmail.com" readonly style="width:100%;padding:12px;border-radius:8px;color:#111"><label style="display:block;margin:12px 0 4px">Password</label><input id="ve-auth-password" type="password" autocomplete="current-password" style="width:100%;padding:12px;border-radius:8px;color:#111"><div id="ve-auth-error" style="color:#fca5a5;font-size:13px;margin-top:10px;min-height:18px"></div><button id="ve-auth-login" style="width:100%;padding:12px;background:#0284c7;color:white;border-radius:8px;font-weight:700;margin-top:10px">Sign In</button><p style="font-size:12px;color:#94a3b8;margin-top:14px">Login या डिव्हाइसवर लक्षात ठेवला जाईल. Sign Out केल्यावर पुन्हा Login करावे लागेल. Password HTML मध्ये सेव्ह होत नाही.</p></div>`;
       document.body.appendChild(root);
       const email=()=>document.getElementById('ve-auth-email').value.trim();
       const password=()=>document.getElementById('ve-auth-password').value;
@@ -14241,10 +14243,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         const btn=document.getElementById('ve-auth-login');
         try{
           btn.disabled=true; err('Signing in...');
-          veLoginApprovedThisPage=true;
           await signInWithEmailAndPassword(auth,email(),password());
         }catch(e){
-          veLoginApprovedThisPage=false;
           err(e.code==='auth/invalid-credential'?'Email किंवा Password चुकीचा आहे.':(e.message||'Sign in failed'));
         }finally{btn.disabled=false;}
       };
@@ -14254,13 +14254,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
 
   onAuthStateChanged(auth, async user => {
-    if(user && !veLoginApprovedThisPage){
-      // Do not let a previously remembered browser session skip the Login screen.
-      showAuthGate();
-      try { await signOut(auth); }
-      catch(e) { console.error('Previous Firebase session sign-out failed:', e); }
-      return;
-    }
+    // Firebase restores the remembered account automatically after refresh.
+    // Show the Login screen only when this browser/device has no valid session.
     if(!user){
       window.__veAuthReady=false;
       veFsReady=false;
@@ -14314,9 +14309,11 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(typeof renderVendorPaymentReport==='function') renderVendorPaymentReport();
         authInitialized=true;
       } else {
-        // Keep the original security behavior for non-network errors.
-        await signOut(auth);
-        showAuthGate('Firestore access error: '+(err.message||'Firebase Firestore Rules / Login तपासा.'));
+        // Authentication is still valid; keep the session and surface the Firestore error.
+        // Signing out here caused repeated Login prompts even for valid accounts.
+        window.__veAuthReady = false;
+        showAuthGate('Firestore access error: '+(err.message||'Firebase Firestore Rules तपासा.'));
+        setSyncBadge('SYNC', 'Login यशस्वी आहे; Firestore access तपासा.');
       }
     }
   });
