@@ -13945,21 +13945,143 @@ document.addEventListener('DOMContentLoaded',()=>{
     window.__veLastCloudSaveError=null;
     veFsLastError=null;
     localStorage.setItem(KEY,JSON.stringify(DATA));
-    setSyncBadge("ONLINE","Firestore मध्ये प्रत्येक नोंद स्वतंत्र Document म्हणून Sync झाली.");
+    setSyncBadge("ONLINE","Google Sheets मध्ये नोंदी Sync झाल्या.");
     return true;
   }
-  async function saveToFirestore() {
-    if(!auth.currentUser) throw new Error("Sync करण्यासाठी आधी अधिकृत Gmail ने Sign In करा.");
-    localStorage.setItem(VE_FS_PENDING_KEY,"1");
-    window.__veLocalUnsynced=true;
-    const job=veFsQueue.then(()=>veFsWriteDiff_());
-    veFsQueue=job.catch(err=>{
-      veFsLastError=err;window.__veLastCloudSaveError=err;window.__veLocalUnsynced=true;
-      localStorage.setItem(VE_FS_PENDING_KEY,"1");
-      setSyncBadge(navigator.onLine?"SYNC":"OFFLINE",err?.message||"Firestore Sync बाकी आहे.");
-      console.error("Firestore document sync failed:",err);
+  // ===== Google Sheets main database (Estimate/Survey paths remain untouched) =====
+  const VE_SHEETS_URL = VE_LEGACY_SHEETS_URL;
+  const VE_SHEETS_API_KEY = VE_LEGACY_SHEETS_API_KEY;
+  const VE_SHEETS_BASE_KEY = "VE_SHEETS_BASE_V1";
+  const VE_SHEETS_REV_KEY = "VE_SHEETS_REVISION_V1";
+  const VE_SHEETS_ARRAY_KEYS = ["invoices","expenses","loans","measurements","daily","labor","payments","orders","paidPayments","categories","materials"];
+  let veSheetsRevision = Number(localStorage.getItem(VE_SHEETS_REV_KEY) || 0);
+  let veSheetsPollTimer = null;
+  function veSheetsJsonp_(params) {
+    return new Promise((resolve,reject)=>{
+      const callback="__veSheets_"+Date.now()+"_"+Math.floor(Math.random()*100000);
+      const query=new URLSearchParams({...params,callback,_:String(Date.now())});
+      const script=document.createElement("script"); let done=false;
+      const cleanup=()=>{if(done)return;done=true;clearTimeout(timer);try{delete window[callback];}catch(e){window[callback]=undefined;}script.remove();};
+      const timer=setTimeout(()=>{cleanup();reject(new Error("Google Sheets कडून उत्तर मिळाले नाही. API URL आणि Deployment तपासा."));},25000);
+      window[callback]=data=>{cleanup();resolve(data);};
+      script.onerror=()=>{cleanup();reject(new Error("Google Sheets शी संपर्क झाला नाही."));};
+      script.src=VE_SHEETS_URL+"?"+query.toString(); document.head.appendChild(script);
     });
-    return job;
+  }
+  function veSheetsSettings_(){
+    const out={};
+    Object.keys(DATA||{}).forEach(k=>{
+      if(k==="estimates"||k==="companySignature"||VE_SHEETS_ARRAY_KEYS.includes(k)||Array.isArray(DATA[k])) return;
+      out[k]=veFsClone_(DATA[k]);
+    });
+    ["homeExpenses","homeMaterials"].forEach(k=>{if(Array.isArray(DATA[k]))out[k]=veFsClone_(DATA[k]);});
+    const loan=getIndependentLoanBackup_();
+    out.loanOptions=veFsClone_(loan.loanOptions);
+    return out;
+  }
+  function veSheetsPayload_(){
+    const data={};
+    VE_SHEETS_ARRAY_KEYS.forEach(k=>{
+      if(k==="loans"){
+        const loan=getIndependentLoanBackup_();
+        data.loans=[...(loan.loanData.loans||[]).map(x=>({...x,recordType:"Loan"})),...(loan.loanData.repayments||[]).map(x=>({...x,recordType:"Repayment"}))];
+      } else data[k]=Array.isArray(DATA[k])?veFsClone_(DATA[k]):[];
+    });
+    Object.assign(data,veSheetsSettings_());
+    return data;
+  }
+  function veSheetsApply_(data){
+    const keepEstimates=Array.isArray(DATA.estimates)?DATA.estimates:[];
+    VE_SHEETS_ARRAY_KEYS.forEach(k=>{
+      if(k==="loans"){
+        const rows=Array.isArray(data.loans)?data.loans:[];
+        const loans=rows.filter(x=>x&&x.recordType==="Loan").map(({recordType,...x})=>x);
+        const repayments=rows.filter(x=>x&&x.recordType==="Repayment").map(({recordType,...x})=>x);
+        localStorage.setItem("VE_INDEPENDENT_LOAN_DATA_V1",JSON.stringify({loans,repayments}));
+        if(Array.isArray(data.loanOptions))localStorage.setItem("VE_INDEPENDENT_LOAN_OPTIONS_V1",JSON.stringify(data.loanOptions));
+        return;
+      }
+      if(Array.isArray(data[k]))DATA[k]=veFsClone_(data[k]);
+    });
+    Object.keys(data||{}).forEach(k=>{
+      if(!VE_SHEETS_ARRAY_KEYS.includes(k)&&k!=="estimates"&&k!=="companySignature")DATA[k]=veFsClone_(data[k]);
+    });
+    DATA.estimates=keepEstimates;
+    localStorage.setItem(KEY,JSON.stringify(DATA));
+    localStorage.setItem(VE_SHEETS_BASE_KEY,JSON.stringify(data));
+    if(typeof renderAll==="function")renderAll();
+    if(typeof renderEstimatesList==="function")renderEstimatesList();
+    window.dispatchEvent(new CustomEvent("ve-loan-cloud-data",{detail:{...getIndependentLoanBackup_().loanData,options:getIndependentLoanBackup_().loanOptions}}));
+  }
+  async function veSheetsLoad_(){
+    const result=await veSheetsJsonp_({action:"load",apiKey:VE_SHEETS_API_KEY});
+    if(!result||result.status!=="success"||!result.data)throw new Error(result?.message||"Google Sheets डेटा Load झाला नाही.");
+    veSheetsRevision=Number(result.revision||0);localStorage.setItem(VE_SHEETS_REV_KEY,String(veSheetsRevision));
+    return result.data;
+  }
+  async function veSheetsPost_(data){
+    const writeId="VE-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,12);
+    const baseData=(()=>{try{return JSON.parse(localStorage.getItem(VE_SHEETS_BASE_KEY)||"{}");}catch(e){return {};}})();
+    const body=JSON.stringify({action:"save",apiKey:VE_SHEETS_API_KEY,writeId,baseData,data});
+    // Apps Script Web Apps accept text/plain; no-cors is followed by an explicit write-ID check.
+    await fetch(VE_SHEETS_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body});
+    for(let attempt=0;attempt<12;attempt++){
+      await new Promise(r=>setTimeout(r,1000));
+      const check=await veSheetsJsonp_({action:"check",apiKey:VE_SHEETS_API_KEY,writeId});
+      if(check&&check.status==="success"&&check.found){
+        const fresh=await veSheetsLoad_();veSheetsApply_(fresh);return true;
+      }
+    }
+    throw new Error("Google Sheets Save ची खात्री मिळाली नाही. इंटरनेट/API Deployment तपासा; स्थानिक नोंदी सुरक्षित आहेत.");
+  }
+  async function saveToFirestore(){
+    if(!navigator.onLine)throw new Error("Internet उपलब्ध नाही. नोंदी या डिव्हाइसवर सुरक्षित आहेत.");
+    localStorage.setItem(VE_FS_PENDING_KEY,"1");window.__veLocalUnsynced=true;
+    setSyncBadge("SYNC","Google Sheets मध्ये नोंदी सेव्ह होत आहेत...");
+    const job=veFsQueue.then(()=>veSheetsPost_(veSheetsPayload_()));
+    veFsQueue=job.catch(err=>{window.__veLastCloudSaveError=err;window.__veLocalUnsynced=true;localStorage.setItem(VE_FS_PENDING_KEY,"1");setSyncBadge("SYNC",err.message||"Google Sheets Sync बाकी आहे.");});
+    await job;
+    localStorage.removeItem(VE_FS_PENDING_KEY);window.__veLocalUnsynced=false;window.__veLastCloudSaveError=null;
+    setSyncBadge("ONLINE","Google Sheets Sync पूर्ण झाले.");return true;
+  }
+  async function loadFromFirestore(){
+    setSyncBadge("SYNC","Google Sheets मधील नोंदी Load होत आहेत...");
+    const sheetData=await veSheetsLoad_();
+    const hasSheetData=Object.keys(sheetData||{}).some(k=>Array.isArray(sheetData[k])?sheetData[k].length>0:(k!=="loanOptions"&&sheetData[k]!=null));
+    if(hasSheetData){veSheetsApply_(sheetData);}
+    else {
+      // One-time safe migration: copy existing Firestore transaction documents into Sheets.
+      // Firestore source records are deliberately retained; no collection/document is deleted.
+      const oldCloud=await veFsReadAll_();
+      if(oldCloud.hasData){
+        veFsApplyRemote_(oldCloud,false);
+        await veSheetsPost_(veSheetsPayload_());
+      } else {
+        // First use: preserve current local data and establish the Sheets snapshot.
+        await veSheetsPost_(veSheetsPayload_());
+      }
+    }
+    veFsReady=true;window.__veMigrationBlocked=false;
+    setSyncBadge("ONLINE","Google Sheets मधील नवीनतम डेटा Load झाला.");
+    return true;
+  }
+  function veFsAttachListeners_(){
+    // Main business records now sync through Google Sheets polling, not Firestore listeners.
+    veFsListeners.forEach(unsub=>{try{unsub();}catch(e){}});veFsListeners=[];
+  }
+  async function veFsRefresh_(){
+    const data=await veSheetsLoad_();veSheetsApply_(data);return true;
+  }
+  function veStartSheetsPolling_(){
+    if(veSheetsPollTimer)clearInterval(veSheetsPollTimer);
+    veSheetsPollTimer=setInterval(async()=>{
+      if(!navigator.onLine||window.__veLocalUnsynced||localStorage.getItem(VE_FS_PENDING_KEY)==="1")return;
+      try{
+        const rev=await veSheetsJsonp_({action:"revision",apiKey:VE_SHEETS_API_KEY});
+        const next=Number(rev?.revision||0);
+        if(rev?.status==="success"&&next!==veSheetsRevision){const data=await veSheetsLoad_();veSheetsApply_(data);}
+      }catch(e){console.warn("Sheets background sync:",e.message||e);}
+    },5000);
   }
   async function veFsMigrateLegacy_(legacyData) {
     const legacy={...(legacyData||{})};
@@ -13995,94 +14117,6 @@ document.addEventListener('DOMContentLoaded',()=>{
     window.__veMigrationBlocked=false;
     return true;
   }
-  async function loadFromFirestore() {
-    if(!auth.currentUser) throw new Error("Firebase Login आवश्यक आहे.");
-    setSyncBadge("SYNC","Firestore मधील नोंदी Load होत आहेत...");
-    const cloud=await veFsReadAll_();
-    const meta=await getDoc(veFsMetaDoc);
-    const metaData=meta.exists()?(meta.data()||{}):{};
-    const pending=localStorage.getItem(VE_FS_PENDING_KEY)==="1";
-
-    // First restore the existing Firestore records (if any), while preserving
-    // local pending edits. This also gives the legacy migration a safe merge base.
-    veFsApplyRemote_(cloud,pending || !cloud.hasData);
-
-    // Import the old all-records Sheets snapshot only until a successful
-    // migration marker exists. Estimate and Survey are intentionally excluded.
-    if(!metaData.legacySheetsMigratedAt) {
-      try {
-        const legacy=await veLoadLegacySheets_();
-        const hasLegacy=Object.keys(legacy||{}).some(k=>Array.isArray(legacy[k])?legacy[k].length>0:(k!=="loanOptions"&&legacy[k]!=null));
-        if(hasLegacy) {
-          await veFsMigrateLegacy_(legacy);
-          const migrated=await veFsReadAll_();
-          veFsApplyRemote_(migrated,false);
-        } else {
-          await setDoc(veFsMetaDoc,{schemaVersion:VE_FS_SCHEMA_VERSION,legacySheetsMigratedAt:Date.now(),legacySource:"Google Sheets checked; no non-Estimate records found",updatedBy:auth.currentUser?.uid||""},{merge:true});
-        }
-        window.__veMigrationBlocked=false;
-      } catch(migrationError) {
-        console.error("Legacy Google Sheets migration could not be completed:",migrationError);
-        window.__veMigrationBlocked=true;
-        // Do not let an empty Firestore listener replace the local copy while migration is pending.
-        localStorage.setItem(VE_FS_PENDING_KEY,"1");
-        window.__veLocalUnsynced=true;
-        veFsReady=true;
-        veFsAttachListeners_();
-        setSyncBadge("SYNC","जुना डेटा Migration बाकी आहे. Google Sheets Backup सुरक्षित आहे.");
-        return false;
-      }
-    }
-
-    veFsReady=true;
-    veFsAttachListeners_();
-    if(pending) {
-      await saveToFirestore();
-      if(window.__veLastCloudSaveError) throw window.__veLastCloudSaveError;
-    }
-    if(!cloud.hasData && !window.__veMigrationBlocked) {
-      // Keep the local dataset pending until the auth handler uploads it.
-      localStorage.setItem(VE_FS_PENDING_KEY,"1");
-      window.__veLocalUnsynced=true;
-    }
-    setSyncBadge("ONLINE","Firestore मधील नवीनतम डेटा Load झाला.");
-    return cloud.hasData || !!metaData.legacySheetsMigratedAt;
-  }
-  function veFsAttachListeners_() {
-    veFsListeners.forEach(unsub=>{try{unsub();}catch(e){}});
-    veFsListeners=[];
-    const keys=Array.from(new Set([...veFsArrayKeys_(),"loans","loanRepayments"]));
-    keys.forEach(key=>{
-      const unsub=onSnapshot(veFsCollection_(key),snapshot=>{
-        if(window.__veLocalUnsynced || localStorage.getItem(VE_FS_PENDING_KEY)==="1") return;
-        const rows=veFsDecodeCollection_(snapshot);
-        veFsSetBaseFromRows_(key,rows);
-        if(key==="loans" || key==="loanRepayments") {
-          const loan=getIndependentLoanBackup_();
-          const loans=key==="loans"?rows:(veFsBase.arrays.loans||[]);
-          const repayments=key==="loanRepayments"?rows:(veFsBase.arrays.loanRepayments||[]);
-          veFsSetLocalLoans_(loans,repayments,loan.loanOptions);
-        } else {
-          DATA[key]=veFsRowsToArray_(rows);
-          localStorage.setItem(KEY,JSON.stringify(DATA));
-          if(typeof renderAll==="function")renderAll();
-        }
-      },err=>{console.error("Firestore realtime listener error:",key,err);setSyncBadge("SYNC",err?.message||"Realtime Sync error");});
-      veFsListeners.push(unsub);
-    });
-    const settingsUnsub=onSnapshot(veFsSettingsCol,snapshot=>{
-      if(window.__veLocalUnsynced || localStorage.getItem(VE_FS_PENDING_KEY)==="1") return;
-      snapshot.forEach(snap=>{const d=snap.data()||{};if(!d.deleted){DATA[snap.id]=veFsClone_(d.value);veFsBase.settings[snap.id]=veFsClone_(d.value);}});
-      localStorage.setItem(KEY,JSON.stringify(DATA));
-      if(typeof renderAll==="function")renderAll();
-    },err=>console.error("Firestore settings listener error:",err));
-    veFsListeners.push(settingsUnsub);
-  }
-  async function veFsRefresh_() {
-    const cloud=await veFsReadAll_();
-    if(!window.__veLocalUnsynced && localStorage.getItem(VE_FS_PENDING_KEY)!=="1") veFsApplyRemote_(cloud,false);
-    return cloud.hasData;
-  }
   function setSyncBadge(state,titleText) {
     const host=document.querySelector('.home-live-badge');if(!host)return;
     const offline=!navigator.onLine||state==='OFFLINE';
@@ -14090,7 +14124,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const active=offline?'OFFLINE':pending?'SYNC':'ONLINE';
     const color=active==='OFFLINE'?'#fb7185':active==='SYNC'?'#f59e0b':'#22c55e';
     host.innerHTML=`<span style="display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:${color};box-shadow:0 0 8px ${color}"></span>${active}`;
-    host.title=titleText||'Firestore Sync तपासण्यासाठी क्लिक करा.';
+    host.title=titleText||'Google Sheets Sync तपासण्यासाठी क्लिक करा.';
     host.setAttribute('aria-label',active+' - Click to check sync');
     host.onclick=()=>{if(typeof window.veManualSync==='function')window.veManualSync();};
   }
@@ -14114,31 +14148,17 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
   window.veManualSync=async function(){
     if(!navigator.onLine){setSyncBadge('OFFLINE');alert('Internet उपलब्ध नाही. Offline नोंदी सुरक्षित आहेत.');return false;}
-    // If the user is signed out, open the existing Firebase Email/Password login form
-    // instead of only showing an alert. This also handles a click during auth startup.
-    if(!auth.currentUser){showAuthGate('Sync करण्यासाठी अधिकृत Email ने Sign In करा.');return false;}
-    try{
-      // Firebase may have restored the saved session but the initial Firestore load
-      // may still be running. Wait for it rather than incorrectly asking the user to sign in.
-      if(!window.__veAuthReady && window.__veFirestoreLoadPromise){
-        setSyncBadge('SYNC','Firebase Login तपासत आहे...');
-        await window.__veFirestoreLoadPromise;
-      }
-      if(!window.__veAuthReady){showAuthGate('Firebase Login पूर्ण झाले नाही. कृपया पुन्हा Sign In करा.');return false;}
-      if(window.__veLocalUnsynced||localStorage.getItem(VE_FS_PENDING_KEY)==='1') await saveToFirestore();
-      if(window.__veLastCloudSaveError) throw window.__veLastCloudSaveError;
-      await veFsRefresh_();
-      setSyncBadge('ONLINE','Firestore Sync पूर्ण झाले.');
-      alert('Sync पूर्ण! नवीनतम डेटा सर्व डिव्हाइसवर अपडेट झाला.');return true;
-    }catch(e){window.__veLocalUnsynced=true;localStorage.setItem(VE_FS_PENDING_KEY,'1');setSyncBadge('SYNC',e.message||'Sync अयशस्वी.');alert('Sync झाले नाही: '+(e.message||e));return false;}
-  };
-  window.veAutoReconnectSync=async function(){
-    if(!navigator.onLine||!window.__veAuthReady||!auth.currentUser)return false;
     try{
       if(window.__veLocalUnsynced||localStorage.getItem(VE_FS_PENDING_KEY)==='1') await saveToFirestore();
       else await veFsRefresh_();
-      return !window.__veLastCloudSaveError;
-    }catch(e){window.__veLastCloudSaveError=e;setSyncBadge('SYNC',e.message||'Auto Sync अयशस्वी.');return false;}
+      setSyncBadge('ONLINE','Google Sheets Sync पूर्ण झाले.');
+      alert('Sync पूर्ण! Google Sheets मधील नवीनतम डेटा अपडेट झाला.');return true;
+    }catch(e){window.__veLocalUnsynced=true;localStorage.setItem(VE_FS_PENDING_KEY,'1');setSyncBadge('SYNC',e.message||'Sync अयशस्वी.');alert('Sync झाले नाही: '+(e.message||e));return false;}
+  };
+  window.veAutoReconnectSync=async function(){
+    if(!navigator.onLine)return false;
+    try{if(window.__veLocalUnsynced||localStorage.getItem(VE_FS_PENDING_KEY)==='1')await saveToFirestore();else await veFsRefresh_();return true;}
+    catch(e){window.__veLastCloudSaveError=e;setSyncBadge('SYNC',e.message||'Auto Sync अयशस्वी.');return false;}
   };
   window.veLoanCloudSave=function(payload){
     const d=payload||{loans:[],repayments:[],options:['PL','Credit Card','HL']};
@@ -14269,6 +14289,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       try { await window.loadCompanySignatureFromFirestore(); }
       catch(signatureLoadError) { console.error('Company Signature Firestore load failed:', signatureLoadError); }
       window.__veAuthReady=true;
+      veStartSheetsPolling_();
       if(typeof window.veLoanCloudLoad==='function') {
         try { await window.veLoanCloudLoad(); }
         catch(loanSyncError) { console.error('Loan Cloud initial load failed:', loanSyncError); }
