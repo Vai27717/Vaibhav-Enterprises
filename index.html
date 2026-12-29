@@ -12910,28 +12910,15 @@ function importFromExcel(e){
       }
 
       // ================= RECEIVED PAYMENTS =================
-      // Replace ONLY Received Payments with the imported sheet. Other modules
-      // (including Estimates, Invoices, Expenses and Paid Payments) are untouched.
       const receivedRows = readSheet("Received Payments");
       if(receivedRows){
-        const incoming = receivedRows
-          .map((row, index) => ({
-            ...row,
-            id: textKey(row.id || row.invoiceNo),
-            invoiceNo: textKey(row.invoiceNo || row.id),
-            received: numeric(row.received),
-            projectCost: numeric(row.projectCost),
-            date: textKey(row.date),
-            client: textKey(row.client),
-            contact: textKey(row.contact),
-            work: textKey(row.work),
-            bank: textKey(row.bank) || "Cash",
-            note: textKey(row.note)
-          }))
-          .filter(row => row.invoiceNo && row.received > 0);
-        DATA.payments = incoming;
+        const incoming = receivedRows.filter(x => numeric(x.received) > 0);
+        const paymentKey = x => [
+          x.invoiceNo,x.date,x.received,x.bank,x.note,x.client,x.contact
+        ].map(textKey).join("|");
+        DATA.payments = mergeByKey(DATA.payments, incoming, paymentKey);
         DATA.counters = DATA.counters || {};
-        DATA.counters.pay = Math.max(numeric(DATA.counters.pay), incoming.length);
+        DATA.counters.pay = Math.max(numeric(DATA.counters.pay), DATA.payments.length);
       }
 
       // ================= PAID PAYMENTS =================
