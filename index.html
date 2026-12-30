@@ -1151,7 +1151,7 @@ body.ve-sidebar-collapsed .ve-sidebar-toggle{left:0}
     <div class="ve-sidebar-heading">TOOLS</div>
     <button class="ve-side-link" type="button" onclick="openContactsDirectory(); closeSidebarOnMobile()">♙ <span>Contacts / VCF</span></button>
     <button class="ve-side-link" onclick="openSignatureModal(); closeSidebarOnMobile()">✍ <span>Signature</span></button>
-    <button class="ve-side-link" type="button" onclick="restoreGoogleSheetsBackup(); closeSidebarOnMobile()">☁ <span>G.Backup</span></button>
+    <!-- Legacy Google Sheets-to-Firestore import option disabled by request. -->
     <button class="ve-side-link" onclick="exportToExcel(); closeSidebarOnMobile()">⇩ <span>Export Excel</span></button>
     <label class="ve-import-label">⇧ <span>Import Excel</span><input type="file" accept=".xlsx" onchange="importFromExcel(event)"></label>
   </div>
@@ -14165,10 +14165,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.loadFromFirestore=loadFromFirestore;
   // No automatic write-back to the legacy all-records Google Sheet in this copy.
   window.veQueueSheetsBackup=()=>Promise.resolve(false);
+  // Legacy reverse-import is intentionally disabled. Main business records stay in Google Sheets.
   window.restoreGoogleSheetsBackup=async function(){
-    if(!confirm('जुन्या Google Sheets मधील बाकी नोंदी Firestore मध्ये Import करायच्या आहेत का? Estimate आणि Survey Google Sheets मध्येच राहतील. आधी स्थानिक Backup डाउनलोड होईल.'))return false;
-    try{downloadLocalBackup();const legacy=await veLoadLegacySheets_();await veFsMigrateLegacy_(legacy);await veFsRefresh_();alert('जुन्या Google Sheets मधील बाकी नोंदी Firestore मध्ये Import झाल्या. Estimate आणि Survey बदललेले नाहीत.');return true;}
-    catch(e){alert('Import पूर्ण झाले नाही: '+(e.message||e));return false;}
+    alert('हा जुना Google Sheets ते Firestore Import पर्याय बंद केला आहे. मुख्य नोंदी Google Sheets मध्येच Sync होतात.');
+    return false;
   };
   window.veManualSync=async function(){
     if(!navigator.onLine){setSyncBadge('OFFLINE');alert('Internet उपलब्ध नाही. Offline नोंदी सुरक्षित आहेत.');return false;}
