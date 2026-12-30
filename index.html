@@ -9617,6 +9617,7 @@ function addPaymentRowForm(data = {}) {
     const parent = el('payment-rows');
     const row = document.createElement('div');
     row.className = 'payment-row p-3 border rounded bg-gray-700 grid grid-cols-4 gap-2 text-sm';
+    row.dataset.paymentId = data.id || '';
     row.innerHTML = `
     <input type="date" class="pay-date w-full col-span-1" value="${data.date || new Date().toISOString().slice(0, 10)}">
     <input type="number" class="pay-recv w-full col-span-1" placeholder="Received Amt (₹)" value="${data.received || ''}">
@@ -9649,6 +9650,7 @@ function handleInvoiceSelectInPayment(invNo) {
     el('pay-cost').value = cost.toFixed(2);
     
     // Load existing payments for this invoice
+    DATA.payments = ensureReceivedPaymentIds(DATA.payments);
     const recs = DATA.payments.filter(p => p.invoiceNo === invNo);
     el('payment-rows').innerHTML = ''; // Clear existing rows
     
@@ -9663,73 +9665,79 @@ function handleInvoiceSelectInPayment(invNo) {
 }
 
 
+function makeReceivedPaymentId(record, occurrence = 1) {
+    const source = [record.invoiceNo, record.date, record.received, record.bank, record.note,
+        record.client, record.contact, record.work, occurrence].map(v => String(v == null ? '' : v).trim()).join('|');
+    let hash = 2166136261;
+    for (let i = 0; i < source.length; i++) {
+        hash ^= source.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return 'PAY-' + (hash >>> 0).toString(16).toUpperCase().padStart(8, '0') + '-' + occurrence;
+}
+
+function ensureReceivedPaymentIds(rows) {
+    const seen = new Map();
+    return (Array.isArray(rows) ? rows : []).map((payment, index) => {
+        const item = { ...payment };
+        const signature = [item.invoiceNo, item.date, item.received, item.bank, item.note,
+            item.client, item.contact, item.work].map(v => String(v == null ? '' : v).trim()).join('|');
+        const occurrence = (seen.get(signature) || 0) + 1;
+        seen.set(signature, occurrence);
+        const currentId = String(item.id || '').trim();
+        // Older versions used the Invoice No as the ID, causing instalments to overwrite one another.
+        if (!currentId || currentId === String(item.invoiceNo || '').trim() ||
+            (rows || []).some((other, otherIndex) => otherIndex !== index && String(other?.id || '').trim() === currentId)) {
+            item.id = makeReceivedPaymentId(item, occurrence);
+        }
+        return item;
+    });
+}
+
 function savePayments() {
     const invNo = el('pay-invno').value.trim();
     const client = el('pay-client').value.trim();
     const contact = el('pay-contact').value.trim();
     const work = el('pay-work').value.trim();
     const projectCost = parseFloat(el('pay-cost').value) || 0;
-    
+
     if (!invNo) return alert("Please select Invoice No. and then save.");
     if (!client) return alert("Enter Client Name");
 
     const newEntries = [];
-    document.querySelectorAll('#payment-rows .payment-row').forEach(r => {
-    const date = r.querySelector('.pay-date').value || new Date().toISOString().split('T')[0];
-    const received = parseFloat(r.querySelector('.pay-recv').value) || 0;
-    const note = r.querySelector('.pay-note').value || '';
-
-    const bankEl = r.querySelector('.pay-bank');
-    const bank = bankEl ? bankEl.value : '';
-
-    if (received > 0) {
-        newEntries.push({ date, received, note, bank });
-    }
-});
+    const usedIds = new Set();
+    document.querySelectorAll('#payment-rows .payment-row').forEach((r, index) => {
+        const date = r.querySelector('.pay-date').value || new Date().toISOString().split('T')[0];
+        const received = parseFloat(r.querySelector('.pay-recv').value) || 0;
+        const note = r.querySelector('.pay-note').value || '';
+        const bankEl = r.querySelector('.pay-bank');
+        const bank = bankEl ? bankEl.value : '';
+        if (received > 0) {
+            const record = { invoiceNo: invNo, date, received, bank, note, client, contact, work };
+            let id = String(r.dataset.paymentId || '').trim();
+            if (!id || usedIds.has(id) || id === invNo) {
+                id = 'PAY-' + Date.now().toString(36).toUpperCase() + '-' + index + '-' + Math.random().toString(36).slice(2, 7).toUpperCase();
+            }
+            usedIds.add(id);
+            newEntries.push({ ...record, id, projectCost });
+        }
+    });
 
     if (newEntries.length === 0) return alert('Add at least one payment entry (Received Amount > 0)');
 
-    // 1. Delete all existing payments for this invoice in the local DATA
-    DATA.payments = DATA.payments.filter(p => p.invoiceNo !== invNo);
-    
-    let id;
-    // Check if an ID was previously used for this Invoice, if not, generate new ID
-    // Note: The Payment ID is typically per Invoice, not per transaction row.
-    const maxPaymentGroupNum = DATA.payments.reduce((max, p) => {
-        const num = parseInt(p.id.replace('PAY-', '')) || 0;
-        return Math.max(max, num);
-    }, DATA.counters.pay);
-    
-    DATA.counters.pay = maxPaymentGroupNum + 1;
-    id = 'PAY-' + String(DATA.counters.pay).padStart(4,'0');
-    
-    // 2. Add new entries with the new ID (or existing ID if there was a group before deletion, though the previous delete step handles the clearing)
-    newEntries.forEach(en => {
-    const record = { 
-        id: invNo,                 // grouping by invoice
-        client, 
-        contact, 
-        work, 
-        invoiceNo: invNo, 
-        projectCost: projectCost,  // ✅ ALWAYS UPDATE
-        date: en.date, 
-        received: en.received, 
-        note: en.note,
-        bank: en.bank   // 🔥 NEW 
-    };
-    DATA.payments.push(record);
-});
-
+    // Replace only this invoice's rows; every instalment keeps its own unique record ID.
+    DATA.payments = ensureReceivedPaymentIds(DATA.payments).filter(p => p.invoiceNo !== invNo);
+    DATA.payments.push(...newEntries);
+    DATA.counters = DATA.counters || {};
+    DATA.counters.pay = Math.max(Number(DATA.counters.pay) || 0, DATA.payments.length);
 
     saveData();
-    if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value); 
+    if (el('dr-activity-date')?.value) renderDailyActivity(el('dr-activity-date').value);
     alert("Payments saved/updated for Invoice: " + invNo);
 
-    // Clear form
     el('payment-rows').innerHTML = '';
     addPaymentRowForm();
 }
-
 
 function renderPaymentsList() {
     const box = el('saved-payments');
@@ -12912,11 +12920,27 @@ function importFromExcel(e){
       // ================= RECEIVED PAYMENTS =================
       const receivedRows = readSheet("Received Payments");
       if(receivedRows){
-        const incoming = receivedRows.filter(x => numeric(x.received) > 0);
-        const paymentKey = x => [
-          x.invoiceNo,x.date,x.received,x.bank,x.note,x.client,x.contact
-        ].map(textKey).join("|");
-        DATA.payments = mergeByKey(DATA.payments, incoming, paymentKey);
+        // Normalize legacy invoice-level IDs and assign stable unique IDs to every imported instalment.
+        const existingPayments = ensureReceivedPaymentIds(DATA.payments || []);
+        const occurrenceBySignature = new Map();
+        const incomingIds = new Set();
+        const incoming = receivedRows.filter(x => numeric(x.received) > 0).map(row => {
+          const item = { ...row };
+          const signature = [item.invoiceNo, item.date, item.received, item.bank, item.note,
+            item.client, item.contact, item.work].map(textKey).join("|");
+          const occurrence = (occurrenceBySignature.get(signature) || 0) + 1;
+          occurrenceBySignature.set(signature, occurrence);
+          const oldId = textKey(item.id);
+          if(!oldId || oldId === textKey(item.invoiceNo) || oldId.startsWith("INV-") || incomingIds.has(oldId)) {
+            item.id = makeReceivedPaymentId(item, occurrence);
+          }
+          // Guard against a rare generated-ID collision without dropping an imported row.
+          if(incomingIds.has(textKey(item.id))) item.id = makeReceivedPaymentId(item, occurrence + receivedRows.length);
+          incomingIds.add(textKey(item.id));
+          return item;
+        });
+        const paymentKey = x => textKey(x.id) || makeReceivedPaymentId(x, 1);
+        DATA.payments = mergeByKey(existingPayments, incoming, paymentKey);
         DATA.counters = DATA.counters || {};
         DATA.counters.pay = Math.max(numeric(DATA.counters.pay), DATA.payments.length);
       }
