@@ -3619,6 +3619,8 @@ function recalcAll() {
  * ------------------------------------------------------------- */
 
 function clearEstimateForm() {
+    // A blank form starts a new Estimate; loaded records retain edit mode until saved.
+    window.__veEditingEstimateId = '';
     el('est-no').value = '';
     el('est-client').value = '';
     el('est-contact').value = '';
@@ -3889,7 +3891,7 @@ async function createPdfBlobFromHtmlWindow(printWindow) {
     const discountAmount = subtotal * (discountPercent / 100);
     const grandTotal = subtotal - discountAmount;
     
-    let estNo = el('est-no').value;
+    let estNo = String(window.__veEditingEstimateId || el('est-no').value || '').trim();
     
 if (!estNo || !estNo.startsWith('EST-')) {
   estNo = await generateNextEstimateNo();
@@ -3897,6 +3899,7 @@ if (!estNo || !estNo.startsWith('EST-')) {
 }
 
 
+    el('est-no').value = estNo;
     const rec = {
         id: estNo,
         client: el('est-client').value || '',
@@ -4037,7 +4040,9 @@ window.loadRecord = function(estNo) {
         return;
     }
     show('est');
-    el('est-no').value = rec.id || '';
+    // Keep the original Estimate ID separately so editing always updates that record.
+    window.__veEditingEstimateId = String(rec.id || '').trim();
+    el('est-no').value = window.__veEditingEstimateId;
     el('est-client').value = rec.client || '';
     el('est-contact').value = rec.contact || '';
     el('est-date').value = formatDateToInput(rec.date);
